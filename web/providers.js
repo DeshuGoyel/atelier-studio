@@ -1,0 +1,100 @@
+'use strict'
+function importGenerated(){
+ action('bringVideo',async()=>{
+  const f=$('generatedFile').files[0]||await (async()=>{
+   if(!$('genLink')?.href||!$('genLink').dataset.direct)throw Error('Choose a rendered video first.')
+   const blob=await (await api('higgsfield',{op:'import',job:$('genLink').dataset.direct})).blob()
+   return new File([blob],'B-roll.mp4',{type:'video/mp4'})
+  })()
+  if(!f.type.startsWith('video/'))throw Error('Select a video.')
+  const overlay=$('placement').value==='layer',i=await localAsset(f)
+  $('box').close()
+  if(overlay)addLayer('video',i,f.name)
+  else append(i)
+ })
+}
+const returnVideo='<h3>Bring a render into ATELIER</h3><input type=file id=generatedFile accept="video/*"><div class=line><select id=placement><option value=end>Append scene</option><option value=layer>Video layer</option></select><button id=bringVideo>Import video</button></div>'
+$('videoQuick').onclick=async()=>{
+ panel('Higgsfield · Generate B-roll',`<div class=line><select id=genModel><option value=kling>Kling 3.0 Standard</option><option value=seedance>Seedance 2.0 · 720p</option></select><select id=genRatio><option>9:16</option><option>16:9</option></select></div>
+ <textarea rows=3 maxlength=1200 id=genPrompt placeholder="Slow dolly across a sunlit courtyard, morning mist, natural light"></textarea>
+ <label><input id=genSound type=checkbox> Generate audio</label>
+ <p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate 5 seconds</button>
+ <h3>Recent jobs on this device</h3><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
+ <a target=_blank rel="noopener noreferrer" id=genLink hidden>Open result ↗</a>`+returnVideo)
+ importGenerated()
+ const jobs=$('genJobs'),link=$('genLink'),start=$('genStart')
+ $('genRatio').value=cv.width>cv.height?'16:9':'9:16'
+ const reset=()=>{link.hidden=true;link.removeAttribute('href');delete link.dataset.direct;report('')}
+ jobs.onchange=reset
+ const key='atelier:hf:recent'
+ let ids=[]
+ try{ids=JSON.parse(localStorage.getItem(key)||'[]').filter(x=>typeof x==='string').slice(0,30)}catch{}
+ function list(){jobs.replaceChildren(...ids.map(x=>new Option(x,x)))}
+ list()
+ action('genStart',async()=>{
+  const prompt=$('genPrompt').value.trim()
+  if(!prompt)throw Error('Describe your shot first.')
+  if(!confirm('Send this prompt to Higgsfield for a paid 5-second generation?'))return
+  const r=await postJSON('higgsfield',{op:'submit',prompt,model:$('genModel').value,ratio:$('genRatio').value,sound:$('genSound').checked})
+  ids=[r.job,...ids].slice(0,30);list();reset()
+  try{localStorage.setItem(key,JSON.stringify(ids))}catch{}
+  report('Submitted · refresh status in a moment.')
+ })
+ for(const op of ['check','cancel'])action(op==='check'?'genCheck':'genCancel',async()=>{
+  const job=jobs.value
+  if(!job)throw Error('Select a job first.')
+  if(op==='cancel'&&!confirm('Request cancellation? Charges may still apply.'))return
+  reset()
+  const r=await postJSON('higgsfield',{op,job})
+  if(jobs.value!==job)return
+  if(r.url){link.hidden=false;link.href=r.url;if(r.canImport)link.dataset.direct=job}
+  report(r.status+(r.url?(r.canImport?' · Import video directly with file field empty.':' · Download the result and choose the file above.'):''))
+ })
+ const info=$('genInfo')
+ const enabled=await account().then(a=>a.higgsfield).catch(()=>false)
+ start.disabled=!enabled
+ info.textContent=enabled?'Paid generation · sends prompt only.':'Generation offline. Configure HF_CREDENTIALS and project storage on the server. File import works offline.'
+}
+function framesHTML(paths){
+ let frame=0,body='',motion=''
+ for(const [i,c] of p.clips.entries()){
+  const t=frame/24,d=c.n/24,src=paths[c.m],video=media[c.m].video
+  const timing=' class="clip" data-start="'+t+'" data-duration="'+d+'"'
+  const trim=' data-playback-start="'+(c.offset||0)/24+'"'
+  body+='<'+(video?'video muted playsinline'+trim:'img')+' id="s'+i+'" src="'+src+'"'+timing+' data-track-index="0">'+(video?'</video>':'')
+  if(video)body+='<audio src="'+src+'"'+timing+trim+' data-track-index="1"></audio>'
+  if(c.title){
+   const title=String(c.title).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+   body+='<div id="t'+i+'"'+timing+' data-track-index="2">'+title+'</div>'
+   motion+='tl.from("#t'+i+'",{opacity:0,y:32,duration:'+Math.min(.45,d/2)+'},'+t+');\n'
+  }
+  if(c.motion&&c.motion!=='Still')motion+='tl.to("#s'+i+'",{scale:1.09,ease:"none",duration:'+d+'},'+t+');\n'
+  frame+=c.n
+ }
+ return `<!doctype html><meta charset=utf-8><title>ATELIER cut</title><style>body{margin:0;background:black}main{position:relative;overflow:hidden;width:${cv.width}px;height:${cv.height}px}img,video{position:absolute;width:100%;height:100%;object-fit:cover}div{position:absolute;left:7%;bottom:12%;width:86%;font:700 ${Math.round(cv.width*.055)}px Arial;color:white;text-shadow:0 2px 12px #000;white-space:pre-wrap}</style>
+ <main data-composition-id="main" data-width="${cv.width}" data-height="${cv.height}" data-start="0" data-duration="${frame/24}">${body}</main>
+ <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script><script>window.__timelines={};const tl=window.__timelines.main=gsap.timeline({paused:true});${motion}</script>`
+}
+$('framesQuick').onclick=()=>{
+ panel('HyperFrames · Editable handoff','<p>Exports the primary cut, trims, simple animated titles and approximate zoom. Original video audio is included even for muted clips. Grades, layers, transitions, audio mix and masks are omitted.</p><p class=tip>Includes full source files, even trimmed sections. Keep the folder private. The composition loads GSAP from jsDelivr. Run <code>npx hyperframes render</code> inside the new folder.</p><button class=accent id=framesSave>Save project folder</button>'+returnVideo)
+ importGenerated()
+ action('framesSave',async()=>{
+  if(!p.clips.length)throw Error('Add a scene first.')
+  if(!window.showDirectoryPicker)throw Error('Use a desktop browser with folder access, such as Chrome or Edge.')
+  const parent=await window.showDirectoryPicker({mode:'readwrite'})
+  const name='Atelier-'+crypto.randomUUID(),dir=await parent.getDirectoryHandle(name,{create:true})
+  const assets=await dir.getDirectoryHandle('assets',{create:true}),paths={}
+  async function write(folder,file,data){
+   const stream=await (await folder.getFileHandle(file,{create:true})).createWritable()
+   await stream.write(data);await stream.close()
+  }
+  for(const m of new Set(p.clips.map(c=>c.m))){
+   const a=media[m],data=a.file||await new Promise(resolve=>a.el.toBlob(resolve))
+   const ext=({'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov','image/jpeg':'jpg','image/png':'png','image/webp':'webp'})[data?.type]
+   if(!ext)throw Error('Unsupported file · '+a.name)
+   const file='shot-'+m+'.'+ext
+   await write(assets,file,data);paths[m]='assets/'+file
+  }
+  await write(dir,'index.html',framesHTML(paths));report('Saved '+name)
+ })
+}

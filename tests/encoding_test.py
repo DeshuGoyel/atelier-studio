@@ -4,7 +4,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'gpu'))
 async def check():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ.update(ENCODER='libx264',JOB_DIR=tmp,RENDER_SECRET='local-test')
-        from service import app,tasks
+        from service import app,tasks,restore_queue
         data=subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=s=320x180:r=24:d=2','-c:v','libvpx','-f','webm','-'])
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://localhost') as client:
             assert (await client.post('/jobs',content=data)).status_code==401
@@ -14,5 +14,14 @@ async def check():
             await asyncio.gather(*tasks)
             result=await client.get('/jobs/'+res.json()['job'])
             assert result.status_code==200 and result.content[4:8]==b'ftyp',result.status_code
-            print('Authenticated CPU queue test passed')
+            assert (await client.get('/ready')).status_code==200
+            import uuid
+            folder=pathlib.Path(tmp)/str(uuid.uuid4())
+            folder.mkdir()
+            (folder/'input.webm').write_bytes(data)
+            (folder/'work.mp4').write_bytes(b'incomplete')
+            await restore_queue()
+            await asyncio.gather(*tasks)
+            assert (await client.get('/jobs/'+folder.name)).status_code==200
+            print('Authenticated CPU queue and restart tests passed')
 asyncio.run(check())

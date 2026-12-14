@@ -197,11 +197,15 @@ function removeGreen(data,amount){
   data[i+3]=Math.round(data[i+3]*clamp((amount+20-excess)/20,0,1))
  }
 }
+const keyBuffers=new WeakMap()
 function maskedMedia(l,texture,w,h){
- const s=document.createElement('canvas')
- s.width=Math.min(1280,Math.max(1,Math.round(w)));s.height=Math.max(1,Math.min(1280,Math.round(h)))
+ let s=keyBuffers.get(l)
+ if(!s){s=document.createElement('canvas');keyBuffers.set(l,s)}
+ const width=clamp(Math.round(w),1,1280),height=clamp(Math.round(h),1,1280)
+ if(s.width!==width)s.width=width
+ if(s.height!==height)s.height=height
  const g=s.getContext('2d',{willReadFrequently:true})
- g.drawImage(texture,0,0,s.width,s.height)
+ g.clearRect(0,0,s.width,s.height);g.drawImage(texture,0,0,s.width,s.height)
  const pixels=g.getImageData(0,0,s.width,s.height)
  removeGreen(pixels.data,l.green);g.putImageData(pixels,0,0)
  return s

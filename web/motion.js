@@ -42,6 +42,10 @@ function drawLayers(){pauseLayers()
   if(l.kind!=='text'){
    const m=media[l.m],scale=Math.min(w*.32/m.w,h*.32/m.h)
    if(l.green)texture=maskedMedia(l,texture,m.w*scale*a.Size/100,m.h*scale*a.Size/100)
+   if(l.matte?.length){
+    const w=m.w*scale,h=m.h*scale
+    drawMatte(ctx,matteAt(l.matte,t-l.start),-w/2,-h/2,w,h);ctx.clip()
+   }
    if(l.oval){ctx.beginPath();ctx.ellipse(0,0,m.w*scale/2,m.h*scale/2,0,0,Math.PI*2);ctx.clip()}
   }
   if(l.spin)projectPlane(l,a,w,h,texture)
@@ -127,11 +131,13 @@ function layerInspector(){
   }
  }
  if(l.kind==='image'||l.kind==='video'){
-  append('<label><input type=checkbox id=oval> Oval mask</label><label>Green screen · 0 off<input type=range id=green min=0 max=200></label>')
+  append('<button id=shapeTool>Animate polygon mask</button><label><input type=checkbox id=oval> Oval mask</label><label>Green screen · 0 off<input type=range id=green min=0 max=200></label>')
+  $('shapeTool').onclick=()=>mattePanel(l)
   $('oval').checked=!!l.oval;$('oval').onchange=()=>change(()=>l.oval=!l.oval)
   $('green').value=l.green||0;$('green').onchange=()=>change(()=>l.green=+$('green').value)
  }
- append('<button id=tracking>Track highlights</button><small>Replaces motion keys with the brightest area of the underlying video.</small>')
+ append('<button id=pointTrack>Track from layer centre</button><button id=tracking>Track highlights</button><small>Replaces motion keys with the brightest area of the underlying video.</small>')
+ $('pointTrack').hidden=l.kind==='adjust';$('pointTrack').onclick=()=>trackPatch(l)
  $('tracking').hidden=l.kind==='adjust';$('tracking').nextElementSibling.hidden=l.kind==='adjust'
  $('tracking').onclick=()=>trackLight(l)
  append('<strong>Timing · frames</strong><label class=row>Start <input id=ls type=number> End <input id=le type=number></label><h4>Motion · '+(within?'frame '+f:'outside layer')+'</h4><div class=row><button id=key>◆ Set key</button><button id=delkey>Remove key</button></div><div class=row id=marks></div><select id=ease><option>Smooth</option><option>Linear</option><option>Hold</option><option>Bézier</option></select>')
