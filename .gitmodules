@@ -1,0 +1,99 @@
+[submodule "upstream/browser-use/video-use"]
+	path = upstream/browser-use/video-use
+	url = https://github.com/browser-use/video-use.git
+[submodule "upstream/Vincentwei1021/video-shotcraft"]
+	path = upstream/Vincentwei1021/video-shotcraft
+	url = https://github.com/Vincentwei1021/video-shotcraft.git
+[submodule "upstream/HKUDS/VideoAgent"]
+	path = upstream/HKUDS/VideoAgent
+	url = https://github.com/HKUDS/VideoAgent.git
+[submodule "upstream/diffusionstudio/editor"]
+	path = upstream/diffusionstudio/editor
+	url = https://github.com/diffusionstudio/editor.git
+[submodule "upstream/heygen-com/hyperframes"]
+	path = upstream/heygen-com/hyperframes
+	url = https://github.com/heygen-com/hyperframes.git
+[submodule "upstream/webadderallorg/Recordly"]
+	path = upstream/webadderallorg/Recordly
+	url = https://github.com/webadderallorg/Recordly.git
+[submodule "upstream/nexu-io/openmotion"]
+	path = upstream/nexu-io/openmotion
+	url = https://github.com/nexu-io/openmotion.git
+[submodule "upstream/krillinai/OpenCreator"]
+	path = upstream/krillinai/OpenCreator
+	url = https://github.com/krillinai/OpenCreator.git
+[submodule "upstream/WyattBlue/auto-editor"]
+	path = upstream/WyattBlue/auto-editor
+	url = https://github.com/WyattBlue/auto-editor.git
+[submodule "upstream/nateherkai/herk-edit-kit"]
+	path = upstream/nateherkai/herk-edit-kit
+	url = https://github.com/nateherkai/herk-edit-kit.git
+[submodule "upstream/veedstudio/open-edit"]
+	path = upstream/veedstudio/open-edit
+	url = https://github.com/veedstudio/open-edit.git
+[submodule "upstream/OpenTalker/video-retalking"]
+	path = upstream/OpenTalker/video-retalking
+	url = https://github.com/OpenTalker/video-retalking.git
+[submodule "upstream/andyhuo520/digital-human-koubo"]
+	path = upstream/andyhuo520/digital-human-koubo
+	url = https://github.com/andyhuo520/digital-human-koubo.git
+[submodule "upstream/kingiem/GLOBAL-MD"]
+	path = upstream/kingiem/GLOBAL-MD
+	url = https://github.com/kingiem/GLOBAL-MD.git
+[submodule "upstream/mrpaidsocial/mrpaidsocial-video-editor-agent"]
+	path = upstream/mrpaidsocial/mrpaidsocial-video-editor-agent
+	url = https://github.com/mrpaidsocial/mrpaidsocial-video-editor-agent.git
+[submodule "upstream/talsiach/take-one"]
+	path = upstream/talsiach/take-one
+	url = https://github.com/talsiach/take-one.git
+[submodule "upstream/Mohcen56/ytb-edit-kit"]
+	path = upstream/Mohcen56/ytb-edit-kit
+	url = https://github.com/Mohcen56/ytb-edit-kit.git
+[submodule "upstream/alisadiq-ai/favstash-ai-video-editing-skills"]
+	path = upstream/alisadiq-ai/favstash-ai-video-editing-skills
+	url = https://github.com/alisadiq-ai/favstash-ai-video-editing-skills.git
+[submodule "upstream/RoverEva/eva-video-style"]
+	path = upstream/RoverEva/eva-video-style
+	url = https://github.com/RoverEva/eva-video-style.git
+[submodule "upstream/pycodebr/heditor"]
+	path = upstream/pycodebr/heditor
+	url = https://github.com/pycodebr/heditor.git
+[submodule "upstream/EditAtlas/skills"]
+	path = upstream/EditAtlas/skills
+	url = https://github.com/EditAtlas/skills.git
+[submodule "upstream/iamaanahmad/agents-video-editing-skills"]
+	path = upstream/iamaanahmad/agents-video-editing-skills
+	url = https://github.com/iamaanahmad/agents-video-editing-skills.git
+[submodule "upstream/WhiteTowerAI/cut-as-code"]
+	path = upstream/WhiteTowerAI/cut-as-code
+	url = https://github.com/WhiteTowerAI/cut-as-code.git
+[submodule "upstream/rahadexe/agent-video-editor"]
+	path = upstream/rahadexe/agent-video-editor
+	url = https://github.com/rahadexe/agent-video-editor.git
+[submodule "upstream/subclip-app/community-video-editing-skills"]
+	path = upstream/subclip-app/community-video-editing-skills
+	url = https://github.com/subclip-app/community-video-editing-skills.git
+[submodule "upstream/oil-oil/oil-studio-skill"]
+	path = upstream/oil-oil/oil-studio-skill
+	url = https://github.com/oil-oil/oil-studio-skill.git
+[submodule "upstream/Viprasol-Tech/claude-video-editing-skills"]
+	path = upstream/Viprasol-Tech/claude-video-editing-skills
+	url = https://github.com/Viprasol-Tech/claude-video-editing-skills.git
+[submodule "upstream/audrey-560/hyperframes-cinematic-caption"]
+	path = upstream/audrey-560/hyperframes-cinematic-caption
+	url = https://github.com/audrey-560/hyperframes-cinematic-caption.git
+[submodule "upstream/chang416/cutcraft"]
+	path = upstream/chang416/cutcraft
+	url = https://github.com/chang416/cutcraft.git
+[submodule "upstream/Awa67572/awa-video-reel"]
+	path = upstream/Awa67572/awa-video-reel
+	url = https://github.com/Awa67572/awa-video-reel.git
+[submodule "upstream/devanasolver/awesome-video-editing"]
+	path = upstream/devanasolver/awesome-video-editing
+	url = https://github.com/devanasolver/awesome-video-editing.git
+[submodule "upstream/lordhoell/davinci-resolve-mcp"]
+	path = upstream/lordhoell/davinci-resolve-mcp
+	url = https://github.com/lordhoell/davinci-resolve-mcp.git
+[submodule "upstream/argus-metis/hermes-video-editing"]
+	path = upstream/argus-metis/hermes-video-editing
+	url = https://github.com/argus-metis/hermes-video-editing.git

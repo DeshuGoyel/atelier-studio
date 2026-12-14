@@ -1,0 +1,25 @@
+# ATELIER · private studio
+
+Run with Node 24 and Python 3. Run npm test, npm run build, then npm start. Visit http://127.0.0.1:4173. Local mode uses a temporary in-memory project store and a single development identity. Never expose this development server to the network.
+
+The hosted Worker uses the Sites authentication boundary and PROJECTS R2 binding. Do not trust the identity header on other deployments. Put verified authentication in front of all routes before moving this worker. The standalone ZIP contains a placeholder site ID. Keep access private.
+
+## Editor
+Use Auto edit to apply style and timing proposals, inspect a reference clip, ingest exported asset folders, search skill metadata or transfer a primary 24 fps cut list. Local commands are keyword rules. Opening-frame selection uses exposure and visual contrast. It does not understand dialogue. Reference matching samples 72 frames and can mistake motion for cuts. Audio cues are synthesized. UHD WebM is real time and can drop frames. Keep original footage.
+
+Cloud snapshots include linked assets up to 90 MB each. Each snapshot uploads fresh copies. Restoring creates local copies. No automatic deletion, quota enforcement, collaborative editing or production retention policy. Do not store sensitive customer footage during the pilot.
+
+## Optional server settings
+Use private server secrets only. OPENAI_API_KEY enables brief translation and still image generation. TEXT_MODEL and IMAGE_MODEL override model names. STRIPE_SECRET and STRIPE_PRICE enable checkout and the Stripe portal. Use test mode only. The return flow queries checkout ownership and subscription status. Signed webhook reconciliation, duplicate checkout protection, plan enforcement and production tax handling remain outstanding.
+
+RENDER_URL must be an HTTPS endpoint ending in /encode. RENDER_SECRET must match the GPU container. Use a sandboxed single-job NVIDIA host with NVENC drivers and bounded ingress. ENCODER=libx264 is the CPU fallback for local tests. This server transcodes recorded WebM, and cannot restore dropped frames. Set storage lifecycle rules for staging objects before enabling it.
+
+Use + Layer to add independent silent looping footage. Toggle Y spin projects a flat textured plane through a perspective camera. The 60-second option distributes 1440 frames without lengthening video sources beyond their handles. Processing time depends on decode speed.
+
+## Integration boundaries
+web/sources.json pins 33 repositories. web/restore.py recreates them under web/repos. To rebuild the catalog run python scripts/index-skills.py web/repos. Do not install or execute unreviewed third-party code. Categories are inferred from file paths and leading content. Presets are local approximations. The Auto-Editor JSON v3 adapter covers contiguous normal-speed primary cuts with matching filenames. Its round trip was tested internally. No upstream binary compatibility certification.
+
+Tests cover basic authorization, storage separation with a test double, disabled service behavior, billing ownership with a mock response, import validation, curves, reference statistics and command parsing. No full penetration, load, live payment or external inference test has been completed.
+
+### Music sync
+Add a soundtrack, then select Auto edit and Align cuts to music accents. Review the proposed lengths before applying. The local detector uses energy rises on the first audio channel, including repeated music loops. It can mistake speech for percussion. It moves internal cuts by at most eight frames each while preserving total duration and source limits. Independent layer positions stay fixed. Use a track up to five minutes and 24 MB.

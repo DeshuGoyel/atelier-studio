@@ -1,0 +1,415 @@
+'use strict'
+const uid=()=>crypto.randomUUID()
+async function api(path,data){
+ const res=await fetch('/api/'+path,data===undefined?{}:{method:'POST',headers:{'x-studio':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'Cloud unavailable')
+ return res
+}
+async function putFile(path,blob){
+ let r=await fetch('/api/'+path,{method:'PUT',headers:{'x-studio':'1'},body:blob})
+ if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'Upload failed')
+}
+const account=()=>api('me').then(r=>r.json())
+function curve(t,[x1,y1,x2,y2]){
+ const b=(v,a,z)=>3*(1-v)**2*v*a+3*(1-v)*v*v*z+v**3
+ let lo=0,hi=1
+ for(let i=0;i<18;i++){let m=(lo+hi)/2;if(b(m,x1,x2)<t)lo=m;else hi=m}
+ return b((lo+hi)/2,y1,y2)
+}
+function finishFX(c,f,w,h){
+ if(c.fx==='Prism'){
+  ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=.22;ctx.filter='hue-rotate(130deg)';ctx.drawImage(cv,Math.sin(f*.6)*w*.014,0);ctx.restore()
+ }
+ if(c.fx==='Film'){
+  ctx.save();let v=(f%29)*.003
+  let g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'rgba(255,112,32,'+(.21+v)+')');g.addColorStop(.56,'transparent');g.addColorStop(1,'#12497742')
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);ctx.restore()
+ }
+}
+let ringing=[]
+function chime(){
+ if(!audio||!bus)return
+ const now=audio.currentTime,o=audio.createOscillator(),g=audio.createGain()
+ o.type='sine';o.frequency.setValueAtTime([330,392,440,494][index%4],now);o.frequency.exponentialRampToValueAtTime(90,now+.19)
+ g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(.085,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+.32)
+ o.connect(g);g.connect(bus);g.connect(audio.destination);o.start();o.stop(now+.34)
+ ringing.push(o);o.onended=()=>{ringing=ringing.filter(x=>x!==o);o.disconnect();g.disconnect()}
+}
+function inspectPixels(m){
+ let c=document.createElement('canvas');c.width=48;c.height=27
+ let x=c.getContext('2d',{willReadFrequently:true});x.drawImage(m,0,0,48,27)
+ let a=x.getImageData(0,0,48,27).data,light=0,sat=0,sq=0,red=0,edges=0,lum=[]
+ for(let i=0;i<a.length;i+=4){
+  let r=a[i],g=a[i+1],b=a[i+2],y=.21*r+.72*g+.07*b
+  if(lum.length%48)edges+=Math.abs(lum.at(-1)-y)
+  lum.push(y);light+=y;sq+=y*y;sat+=Math.max(r,g,b)-Math.min(r,g,b);red+=r-b
+ }
+ let n=lum.length;light/=n
+ let contrast=Math.sqrt(Math.max(0,sq/n-light*light))
+ return {lum,light,sat:sat/n,warm:red/n,contrast,score:contrast+edges/n-.55*Math.abs(light-120)}
+}
+function once(e,evt,run){
+ return new Promise((yes,no)=>{
+  let timer=setTimeout(()=>done(false),8000)
+  function done(ok){clearTimeout(timer);e.removeEventListener(evt,success);e.removeEventListener('error',error);ok?yes():no(Error('Could not decode this media. Try a shorter MP4 or WebM.'))}
+  function success(){done(true)}function error(){done(false)}
+  e.addEventListener(evt,success);e.addEventListener('error',error);run()
+ })
+}
+async function videoSamples(file,num,range,report){
+ const e=document.createElement('video'),url=URL.createObjectURL(file)
+ e.muted=true;e.preload='auto';e.playsInline=true
+ try{
+  await once(e,'loadeddata',()=>e.src=url)
+  if(!Number.isFinite(e.duration))throw Error('Missing duration')
+  const end=Math.min(e.duration,range||60),data=[]
+  for(let i=0;i<num;i++){
+   let time=end*(i+.25)/num
+   await once(e,'seeked',()=>e.currentTime=time)
+   data.push({...inspectPixels(e),time});report?.(i+1,num)
+  }
+  return data
+ }finally{e.removeAttribute('src');e.load();URL.revokeObjectURL(url)}
+}
+function profile(frames){
+ let cuts=[],last=0
+ for(let i=1;i<frames.length;i++){
+  const a=frames[i],b=frames[i-1]
+  const error=a.lum.reduce((n,v,j)=>n+Math.abs(v-b.lum[j]),0)/a.lum.length
+  if(error>42&&a.time-last>.45){cuts.push(a.time-last);last=a.time}
+ }
+ const mean=k=>frames.reduce((n,f)=>n+f[k],0)/frames.length
+ const bounded=(v,a,b)=>clamp(Math.round(v),a,b)
+ let style={Exposure:bounded(mean('light')/1.12,65,140),Contrast:bounded(mean('contrast')*2.1,70,145),Saturation:bounded(mean('sat')*2,35,160),Warmth:bounded(mean('warm')*.72,0,65)}
+ if(cuts.length)style.seconds=clamp(+cuts.sort((a,b)=>a-b)[Math.floor(cuts.length/2)].toFixed(2),.5,10)
+ return {style,cuts:cuts.length}
+}
+function interpret(raw){
+ let q=raw.toLowerCase(),o={}
+ if(/cinema|filmy|film look/.test(q))Object.assign(o,{transition:'Fade',look:'Amber',overlay:'Letterbox',Push:7})
+ if(/fast|quick|rapid|tez|jaldi/.test(q))Object.assign(o,{seconds:1.5,transition:'Slide',Push:14})
+ if(/slow|calm|dheere|quiet/.test(q))Object.assign(o,{seconds:4,transition:'Fade',Push:4})
+ if(/black and white|monochrome|noir|b&w/.test(q))o.look='Noir'
+ if(/warm|golden/.test(q))o.look='Amber'
+ if(/cool|cold|frost/.test(q))o.look='Frost'
+ if(/vignette/.test(q))o.overlay='Vignette'
+ if(/letterbox|wide bars/.test(q))o.overlay='Letterbox'
+ if(/no bars|remove bars/.test(q))o.overlay='None'
+ if(/bright|roshni/.test(q))o.Exposure=118
+ if(/dark|moody/.test(q))o.Exposure=80
+ if(/fade/.test(q))o.transition='Fade'
+ if(/no zoom|static/.test(q))o.Push=0
+ let seconds=q.match(/(\d+(?:\.\d+)?)\s*(?:s\b|sec)/)
+ if(seconds)o.seconds=clamp(+seconds[1],.25,60)
+ return o
+}
+function panel(title,content){
+ popup('<h2>'+title+'</h2>'+content+'<p id=report role=status></p>');$('box').className='wide'
+}
+function report(s){if($('report'))$('report').textContent=s}
+function action(id,fn){
+ let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
+}
+$('quick').onclick=()=>{
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option><option>AI · send brief only</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ $('sfx').checked=!!p.foley
+ $("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
+ let proposal,stamp=0
+ const invalidate=()=>{stamp++;proposal=null;$('applyEdit').disabled=true;report('')}
+ for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
+ action('prepare',async()=>{
+  invalidate();let rev=stamp,prompt=$('brief').value,ai=$('engine').selectedIndex,all=!$('target').selectedIndex
+  let opts=ai?validate((await (await api('direct',{prompt})).json()).recipe):interpret(prompt)
+  const pick=$('pick').checked,fx=$('styleFX').value
+  if(!Object.keys(opts).length&&!$('minute').checked&&!pick&&!$("beats").checked&&fx==='Keep effects'&&$('sfx').checked===!!p.foley)throw Error('No matching command. Try fast, slow, warm, noir, bright, fade or a duration in seconds.')
+  let minute=$('minute').checked
+  if(minute&&!all)throw Error('Choose Whole film to fit one minute.')
+  let {clips}=plan(opts,all,!minute)
+  if(minute){
+   if(layers().some(l=>l.lock&&l.end>1440))throw Error('A locked layer would be cut off.')
+   fitMinute(clips);delete opts.seconds
+  }
+  let changes=[]
+  if($('beats').checked){
+   if(!all)throw Error('Music sync requires Whole film.')
+   const count=await syncMusic(clips)
+   if(rev!==stamp||!$('applyEdit'))return
+   changes.push(count+' cuts aligned to music')
+  }
+  for(let [i,c] of clips.entries()){
+   if(!all&&i!==index)continue
+   let m=media[c.m]
+   if(fx!=='Keep effects')c.fx=fx
+   if(pick&&m.video){
+    report('Sampling scene '+(i+1)+'…')
+    let samples=await videoSamples(m.file,8,m.el.duration)
+    let best=samples.sort((a,b)=>b.score-a.score)[0]
+    c.offset=clamp(Math.round(best.time*24),0,Math.floor(m.el.duration*24)-c.n)
+   }
+   if(rev!==stamp||!$('applyEdit'))return
+   changes.push((i+1)+' · '+m.name+' · '+(c.n/24).toFixed(2)+'s from '+(c.offset/24).toFixed(2)+'s')
+  }
+  proposal={clips,foley:$('sfx').checked}
+  report('Matched edits: '+JSON.stringify(opts)+'\n'+changes.join('\n')+'\nOnly the settings shown above and selected effects will change. Independent layers stay fixed.')
+  $('applyEdit').disabled=false
+ })
+ $('applyEdit').onclick=()=>{if(!proposal)return;checkpoint();Object.assign(p,proposal);$('box').close();refresh(index);notice('Edit applied. Use Undo to restore.')}
+}
+function matchVideo(){
+ panel('Match video','<p class=tip>Sample the first 60 seconds locally. Approximate brightness, contrast, warmth, saturation and large visual cuts. Camera movement can look like a cut.</p><input id=ref type=file accept="video/*"><label><input type=checkbox id=pace> Apply estimated shot duration</label><div class=line><button id=scan>Analyze</button><button class=accent disabled id=useLook>Apply to film</button></div>')
+ let stats
+ $('ref').onchange=()=>{$('useLook').disabled=true;stats=null}
+ action('scan',async()=>{
+  let file=$('ref').files[0];if(!file)throw Error('Choose a video.')
+  stats=profile(await videoSamples(file,72,60,(n,total)=>report('Sample '+n+' / '+total)))
+  if($('ref')?.files[0]!==file)return
+  report(stats.cuts+' cut candidates · '+JSON.stringify(stats.style));$('useLook').disabled=false
+ })
+ action('useLook',()=>{let q=plan(stats.style,true,$('pace').checked);checkpoint();p.clips=q.clips;$('box').close();refresh()})
+}
+async function skillBrowser(){
+ panel('Skill library','<p class=tip>Search content-hash groups. Open the original instructions or use a local starting preset. Presets are approximations by category. Third-party code never runs here.</p><input id=findSkill style="width:100%" placeholder="Search caption, motion, grade, repository…"><small id=totals></small><div id=results></div><button id=more>Show more</button>')
+ const [list,src]=await Promise.all(['catalog','sources'].map(k=>fetch(k+'.json').then(r=>r.json())))
+ if(!$('findSkill'))return
+ let max=20
+ function show(){
+  const items=list.filter(o=>(o.repo+' '+o.path+' '+o.group).toLowerCase().includes($('findSkill').value.toLowerCase()))
+  $('totals').textContent=items.length+' distinct files · '+items.reduce((a,x)=>a+x.copies,0)+' paths'
+  $('results').replaceChildren()
+  for(let item of items.slice(0,max)){
+   let row=document.createElement('div'),a=document.createElement('a')
+   a.href=src.find(x=>x.repository===item.repo).url.replace('/tree/','/blob/')+'/'+item.path.split('/').map(encodeURIComponent).join('/')
+   a.target='_blank';a.rel='noreferrer';a.textContent=item.group+' · '+item.repo+' / '+item.path
+   row.append(a)
+   let map={Motion:1,Grade:3,Cut:0}
+   if(Object.hasOwn(map,item.group)){
+    let b=document.createElement('button');b.textContent='Try '+item.group+' preset';row.append(b)
+    b.onclick=()=>{$('box').close();$('director').click();$('preset').value=map[item.group];$('preset').onchange();$('check').click()}
+   }
+   $('results').append(row)
+  }
+  $('more').hidden=max>=items.length
+ }
+ $('more').onclick=()=>{max+=20;show()};$('findSkill').oninput=()=>{max=20;show()};show()
+}
+async function localAsset(file){
+ await load(file);let i=media.length-1
+ if(db)await new Promise((yes,no)=>{let tx=db.transaction('files','readwrite');tx.oncomplete=yes;tx.onabort=()=>no(Error('Local storage full'));tx.objectStore('files').put(file,i)})
+ return i
+}
+function importPack(){
+ panel('Import a resource folder','<p class=tip>Use cleared VideoHive exports or personal media. Images, decoded video and sound go to the vault only. Native After Effects projects, fonts, LUTs and plugins are skipped.</p><input id=folder type=file webkitdirectory multiple><button id=addFiles>Import to vault</button>')
+ action('addFiles',async()=>{
+  let accepted=0,skip=[]
+  for(let file of [...$('folder').files]){
+   if(!/^(image|audio|video)\//.test(file.type)){skip.push(file.name);continue}
+   try{await localAsset(file);accepted++}catch{skip.push(file.name)}
+   report(accepted+' added')
+  }
+  report(accepted+' imported · '+skip.length+' skipped\n'+skip.slice(0,20).join('\n'))
+ })
+}
+function broll(){
+ panel('Generate B-roll','<p class=tip>Generate a still with the configured image provider, then add a camera push. Only your prompt is sent. Provider charges can apply.</p><textarea id=bprompt placeholder="Describe an original cutaway"></textarea><button id=createStill>Generate image</button>')
+ action('createStill',async()=>{
+  let {image}=await (await api('broll',{prompt:$('bprompt').value})).json()
+  const file=new File([Uint8Array.from(atob(image),x=>x.charCodeAt(0))],'Generated cutaway.png',{type:'image/png'})
+  let i=await localAsset(file);report('Added to media vault.');let b=document.createElement('button');b.textContent='Append animated still';b.onclick=()=>{append(i);$('box').close()};$('box').append(b)
+ })
+}
+async function gpuExport(blob){
+ const label=$('gpuResult');$('gpu').disabled=true
+ try{
+  if(!(await account()).gpu)throw Error('GPU service is not connected. Download WebM locally.')
+  if(blob.size>90*1048576)throw Error('Cloud render limit is 90 MB.')
+  if(!confirm('Send this draft to the configured render server for MP4 encoding?'))return
+  const media=uid();label.textContent='Uploading…';await putFile('media/'+media,blob)
+  label.textContent='Encoding…';let result=await api('render',{media})
+  download(await result.blob(),p.title+'.mp4');label.textContent='Encoded'
+ }catch(e){label.textContent=e.message}finally{if($('gpu'))$('gpu').disabled=false}
+}
+async function cloudSave(){
+ let snapshot=structuredClone(p),uses=new Set([...p.clips.map(c=>c.m),p.music,...layers().filter(l=>l.kind!=='text').map(l=>l.m)].filter(n=>n>=6))
+ let assets=[]
+ for(let m of uses){
+  const f=media[m].file
+  if(!f||f.size>90*1048576)throw Error('Missing media or file over 90 MB. Keep this project locally.')
+  report('Uploading '+f.name)
+  let key=uid();await putFile('media/'+key,f)
+  assets.push({key,m,name:f.name,type:f.type})
+ }
+ await putFile('projects/'+uid()+'?name='+encodeURIComponent(snapshot.title),new Blob([JSON.stringify({snapshot,assets})]))
+ await cloud();report('New snapshot saved')
+}
+async function openCloud(id){
+ const {snapshot:s,assets}=await (await api('projects/'+id)).json()
+ let map=new Map()
+ for(let a of assets){
+  report('Restoring '+a.name)
+  let f=await (await api('media/'+a.key)).blob()
+  map.set(a.m,await localAsset(new File([f],a.name,{type:a.type})))
+ }
+ const remap=n=>n<6?n:map.get(n)
+ s.clips.forEach(c=>c.m=remap(c.m));s.music=remap(s.music)
+ for(let l of s.layers||[])if(l.kind!=='text')l.m=remap(l.m)
+ checkpoint();p=s;refresh(0);$('box').close()
+}
+async function cloud(){
+ panel('Private workspace','<p class=tip id=who>Connecting…</p><div class=line><button id=sync disabled>Save cloud snapshot</button><button id=pay disabled>Plan</button></div><div id=results></div>')
+ try{
+  const a=await account()
+  if(!$('who'))return
+  $('who').textContent=a.email+' · '+(a.ai?'AI configured':'Local editing')+' · '+(a.gpu?'GPU configured':'Browser rendering')+'. Save uploads the project and its media. Limit 90 MB per file. Restoring adds media to this device.'
+  $('sync').disabled=!a.cloud;action('sync',cloudSave)
+  if(a.cloud){
+   const snapshots=await (await api('projects')).json()
+   for(let s of snapshots){
+    let b=document.createElement('button');b.textContent=s.name+' · '+new Date(s.date).toLocaleString();b.className='line';b.id='id'+s.id
+    $('results').append(b);action(b.id,()=>openCloud(s.id))
+   }
+   if(!snapshots.length)$('results').textContent='No cloud snapshots yet.'
+  }
+  if(a.paid){
+   let session=new URLSearchParams(location.search).get('session')
+   let state=await (await api('billing',{session})).json()
+   if(session)history.replaceState(null,'',location.pathname)
+   let free=['Free','canceled'].includes(state.status)
+   $('pay').disabled=false;$('pay').textContent=free?'View subscription checkout':'Manage · '+state.status
+   action('pay',async()=>{let res=await (await api('billing',{action:free?'subscribe':'manage'})).json();if(res.url)location.assign(res.url);else report(res.status)})
+  }else $('pay').textContent='Billing offline'
+ }catch(e){report(e.message);if($('who'))$('who').textContent='Cloud connection unavailable. Local editing is still available.'}
+}
+$('cloud').onclick=cloud
+if(location.search.includes('session='))window.addEventListener('load',cloud)
+function autoEditorTimeline(){
+ const v=p.clips.map((c,i)=>({src:media[c.m].name,start:begin(i),dur:c.n,offset:c.offset,stream:0}))
+ return {version:'3',templateFile:'',timebase:'24/1',resolution:[cv.width,cv.height],background:'#000000',samplerate:48000,layout:'stereo',langs:[],v:[v],a:[v.filter((x,i)=>media[p.clips[i].m].video)],c:[],sidecar:[]}
+}
+function importCuts(data){
+ if(data.version!=='3'||data.timebase!=='24/1'||data.v?.length!==1||!data.v[0].length||data.v[0].length>1000||data.transitions)throw Error('Expected a 24 fps, single-track Auto-Editor v3 cut list.')
+ let start=0
+ return data.v[0].map(row=>{
+  const name=String(row.src).split(/[\\/]/).pop(),ids=media.map((m,i)=>m.name===name&&!m.audio?i:-1).filter(i=>i>=0)
+  if(ids.length!==1)throw Error('Import one matching source first: '+name)
+  if(row.start!==start||row.effects?.length||![row.dur,row.offset].every(Number.isSafeInteger)||row.dur<1||row.offset<0||row.dur>864000)throw Error('Remove effects, gaps and overlaps before import.')
+  const m=media[ids[0]]
+  if(m.video&&row.offset+row.dur>Math.floor(m.el.duration*24))throw Error('Source too short: '+name)
+  start+=row.dur
+  return {...clip(ids[0]),n:row.dur,offset:row.offset,Push:0}
+ })
+}
+function cuts(){
+ panel('Auto-Editor · v3','<p class=tip>Exchange the primary 24 fps cut list only. Source files are matched by exact filename. No layers, sound mix, grades or effects are transferred. Import replaces primary scenes. Other layers stay fixed.</p><div class=line><button id=saveCuts>Export cut list</button><input type=file id=edl accept=".json"><button id=loadCuts>Check cuts</button><button id=replace disabled>Replace scenes</button></div>')
+ $('saveCuts').onclick=()=>download(new Blob([JSON.stringify(autoEditorTimeline(),null,2)],{type:'application/json'}),'cuts.v3.json')
+ let selectedCuts
+ $('edl').onchange=()=>$('replace').disabled=true
+ action('loadCuts',async()=>{
+  $('replace').disabled=true
+  const file=$('edl').files[0]
+  if(!file||file.size>2000000)throw Error('Select a JSON file under 2 MB.')
+  selectedCuts=importCuts(JSON.parse(await file.text()))
+  let n=selectedCuts.reduce((sum,c)=>sum+c.n,0)
+  if(layers().some(l=>l.lock&&l.end>n))throw Error('Locked layer exceeds new film duration.')
+  report(selectedCuts.length+' shots · '+n+' frames');$('replace').disabled=false
+ })
+ $('replace').onclick=()=>{checkpoint();p.clips=selectedCuts;refresh(0);$('box').close()}
+}
+const players=new Map()
+function overlayPlayer(layer){
+ const src=media[layer.m].el
+ let player=players.get(layer.id)
+ if(!player||player.src!==src.src){
+  player?.pause()
+  player=document.createElement('video')
+  player.muted=true;player.playsInline=true;player.preload='auto';player.src=src.src
+  player.onloadeddata=player.onseeked=()=>{if(!playing&&layers().some(x=>x.id===layer.id))paint()}
+  players.set(layer.id,player)
+ }
+ if(player.readyState<2)return null
+ const target=((t-layer.start+(layer.sourceIn||0))/24)%player.duration
+ if(!player.seeking&&Math.abs(player.currentTime-target)>(playing?.12:.015))player.currentTime=target
+ if(playing&&player.paused)player.play().catch(()=>{})
+ return player
+}
+function pauseLayers(all=false){
+ for(let [id,player] of players){
+  const l=layers().find(v=>v.id===id)
+  if(all||!l||l.mute||t<l.start||t>=l.end)player.pause()
+  if(!l){player.removeAttribute('src');player.load();players.delete(id)}
+ }
+}
+function fitMinute(clips){
+ if(clips.length>1440)throw Error('More shots than available frames.')
+ const caps=clips.map(c=>media[c.m].video?Math.floor(media[c.m].el.duration*24)-c.offset:1440)
+ if(caps.reduce((x,y)=>x+y,0)<1440)throw Error('Need 60 seconds of usable source footage. Add more clips or stills.')
+ let left=1440
+ const order=caps.map((n,i)=>i).sort((a,b)=>caps[a]-caps[b])
+ for(let [k,i] of order.entries()){
+  clips[i].n=Math.min(caps[i],Math.floor(left/(order.length-k)));left-=clips[i].n
+ }
+ return clips
+}
+const surface=document.createElement('canvas')
+function projectPlane(l,a,w,h,texture){
+ const source=media[l.m],text=l.kind==='text'
+ let tw=text?w:source.w,th=text?Math.ceil(w*.12):source.h
+ if(text){
+  if(surface.width!==tw||surface.height!==th){surface.width=tw;surface.height=th}
+  const q=surface.getContext('2d');q.clearRect(0,0,tw,th);q.font='bold '+Math.round(w*.043)+'px '+l.font
+  q.fillStyle=l.color;q.textAlign='center';q.textBaseline='middle';q.fillText(l.text,tw/2,th/2,w*.93);texture=surface
+ }
+ const r=2*Math.PI*(t-l.start)/Math.max(1,l.end-l.start),scale=text?1:Math.min(w*.32/tw,h*.32/th)
+ const cos=Math.cos(r),sin=Math.sin(r),z=tw*1.6
+ if(Math.abs(cos)<.002)return
+ ctx.save()
+ if(cos<0)ctx.scale(-1,1)
+ const count=Math.min(320,tw)
+ function project(x){const X=x-tw/2;return X*Math.abs(cos)*scale*z/(z+X*sin)}
+ for(let j=0;j<count;j++){
+  let x=j*tw/count,end=(j+1)*tw/count,dy=th*scale*z/(z+(x-tw/2)*sin)
+  ctx.drawImage(texture,x,0,end-x,th,project(x),-dy/2,project(end)-project(x)+.45,dy)
+ }
+ ctx.restore()
+}
+
+// Return onset times in seconds. Keep the loop period fractional until frame rounding.
+function accents(data,rate){
+ const hop=Math.max(1,Math.round(rate/100)),peaks=[]
+ let baseline=0,previous=0
+ for(let i=0;i<data.length;i+=hop){
+  let power=0
+  for(let j=i;j<Math.min(i+hop,data.length);j++)power+=data[j]*data[j]
+  let level=Math.sqrt(power/hop),time=i/rate
+  if(level>.025&&level>baseline*1.7&&level>previous*1.25&&time-(peaks.at(-1)??-1)>.14)peaks.push(time)
+  baseline=.9*baseline+.1*level;previous=level
+ }
+ return peaks
+}
+function alignCuts(clips,peaks,period){
+ let end=0,count=0
+ for(let i=0;i<clips.length-1;i++){
+  const a=clips[i],b=clips[i+1]
+  end+=a.n
+  const room=c=>(media[c.m].video?Math.floor(media[c.m].el.duration*24)-c.offset:1440)-c.n
+  let best=null
+  for(let d=-8;d<=8;d++){
+   if(a.n+d<6||b.n-d<6||d>room(a)||-d>room(b))continue
+   const time=(end+d)/24
+   if(peaks.some(x=>Math.abs(time-x-Math.max(0,Math.round((time-x)/period))*period)<=1/48)
+     &&(best===null||Math.abs(d)<Math.abs(best)))best=d
+  }
+  if(best!==null){a.n+=best;b.n-=best;end+=best;count++}
+ }
+ return count
+}
+async function syncMusic(clips){
+ const m=media[p.music]
+ if(!m?.audio||!m.file)throw Error('Add a soundtrack first.')
+ if(m.el.duration>300||m.file.size>24000000)throw Error('Use up to five minutes of music under 24 MB.')
+ const ctx=new OfflineAudioContext(1,1,16000)
+ const buffer=await ctx.decodeAudioData(await m.file.arrayBuffer())
+ const peaks=accents(buffer.getChannelData(0),buffer.sampleRate)
+ const count=alignCuts(clips,peaks,buffer.duration)
+ if(!count)throw Error('No strong accents near these cuts. Try a different pace or soundtrack.')
+ return count
+}

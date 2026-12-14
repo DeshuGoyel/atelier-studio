@@ -1,0 +1,1054 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>ATELIER · Development blueprint</title>
+<style>body{margin:auto;max-width:980px;padding:4vw;font:17px/1.65 system-ui;color:#282b30;background:#faf9f7}a{color:#a33020;text-underline-offset:4px}h1,h2,h3{line-height:1.2;letter-spacing:-.035em}h1{font-size:clamp(34px,5vw,58px);border-top:4px solid #ef503c;padding-top:32px;margin-top:60px}h2{margin-top:46px;font-size:30px}td,th{border-bottom:1px solid #ccc;padding:12px;vertical-align:top;text-align:left}table{font-size:15px;border-collapse:collapse;display:block;overflow:auto}th,pre{background:#1d2025;color:white}pre{padding:18px;white-space:pre-wrap}nav{display:flex;flex-wrap:wrap;gap:20px}li{margin-bottom:8px}code{overflow-wrap:anywhere}@media print{nav{display:none}h1{break-before:page}tr{break-inside:avoid}body,table{font-size:10pt}}</style>
+<nav><b>ATELIER</b><a href="./">Studio</a><a style="display:block;margin-top:10px;text-align:center" href="sources.html" target="_blank">Source collection · 33</a><a href="#repos">GitHub repos</a><a href="repositories.csv" download>Repo tracker</a><a href="ATELIER-master.md" download>Master MD</a><a href="#market">Market</a><a href="#engineering">Architecture</a><a href="#8-coding-agent-handoff">Agent prompts</a><a href="atelier-source.zip" download>Download source &amp; docs</a></nav>
+<h2>Private alpha · Field guide</h2><p>Use desktop Chrome. Choose Project and start with imported files or try the 24-second demo. Import appends new media. Select a scene in either view and scroll the Inspector to change source timing. Space toggles playback. Left and right step through frames. C splits a scene. Drag the time ruler to scrub. The five lanes share scene boundaries. Soundtrack changes music for the entire film.</p>
+<p>Export records in real time. Keep the tab active. Keep your original files. This build stores one local timeline per browser and stores imported files in IndexedDB until site data is cleared. Project JSON records decisions only. Use + Layer for independent animated titles and images. Drag their edges to trim. Scrub the ruler and change a slider to add a key. Director &amp; skills applies local JSON recipes. Use Cloud to save explicit private snapshots. Auto edit offers local styling, timing, synthesized sound cues, reference sampling and asset import. AI and GPU options need separate server configuration. Video layers loop silently, can span cuts and support a source offset. Professional mastering remains under development.</p>
+<div id=market></div>
+<h1 id="atelier--market-research-and-feasibility">ATELIER • Market
+research and feasibility</h1>
+<p>Decision memo for the founding team • 13 December 2026 • USD unless
+indicated</p>
+<h2 id="recommendation">Recommendation</h2>
+<p>Start with the second cut. An agency has already won approval for a
+30-second film. The client changes the offer, sends a different opening
+shot and asks for two formats and a Hindi version by evening. Can the
+editor deliver all four versions without losing the approved timing,
+graphics or end card?</p>
+<p>This is a narrower and more measurable promise than replacing an
+entire desktop suite. Use permissioned property walkthroughs as the
+first test corpus, then repeat with product ads to test whether the
+workflow generalizes. The buyer is the agency owner, the daily user is
+an editor and the reviewer is an account manager. Each needs a different
+outcome. Measure cost per accepted version, minutes of editing and
+correction rounds respectively.</p>
+<p><strong>Evidence boundary.</strong> Vendor pages below establish
+advertised features and list prices. They do not measure speed,
+reliability, availability in every country or user preference. There
+were no customer interviews, purchases, competitive hands-on trials or
+production GPU tests in this research. Proposed features, goals and
+financial scenarios are hypotheses. The companion editor is an early
+implementation.</p>
+<h2 id="what-the-buyer-can-already-use">What the buyer can already
+use</h2>
+<p>Prices reflect the displayed plan and cadence. Per-seat, workspace,
+credit and perpetual purchase models have different economics.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Product and primary source</th>
+<th>Observed offer</th>
+<th>Implication for ATELIER</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a
+href="https://mirage.app/tesseract/use-cases/recreate-video">Mirage
+Tesseract</a></td>
+<td>Editable recreation of reference video including text, motion,
+graphics and sound. Free desktop tooling with separate agent costs.</td>
+<td>Closest challenge to the reference workflow. Compare setup time and
+the number of corrections after swapping footage.</td>
+</tr>
+<tr class="even">
+<td><a
+href="https://www.capcut.com/resource/removing-pauses-from-talking-head-videos-which-capcut-route-fits-your-recording">CapCut
+EditPilot</a> and <a
+href="https://www.capcut.com/tools/keyframe-animation">keyframes</a></td>
+<td>A PC editing agent handles spoken edits with timeline refinement.
+CapCut also documents keyframe animation.</td>
+<td>The PRD understates low-friction tools. Benchmark manual correction
+after an automatic edit.</td>
+</tr>
+<tr class="odd">
+<td><a
+href="https://helpx.adobe.com/in/premiere/desktop/edit-projects/edit-video-using-text-based-editing/overview-of-text-based-editing.html">Adobe
+Premiere</a></td>
+<td>Transcript selections feed timeline edits.</td>
+<td>A clickable script alone gives existing Premiere users little reason
+to change. Preserve edit decisions for finishing elsewhere.</td>
+</tr>
+<tr class="even">
+<td><a
+href="https://www.blackmagicdesign.com/products/davinciresolve">DaVinci
+Resolve</a></td>
+<td>Free edition offers UHD up to 60 fps for most 8-bit formats. Studio
+lists at $295 and adds text-based editing and AI tools.</td>
+<td>A professional can already get high output quality cheaply. Measure
+labor saved every month.</td>
+</tr>
+<tr class="odd">
+<td><a href="https://www.descript.com/pricing">Descript</a></td>
+<td>Creator displays $24 and $35 per person per month across billing
+options, 30 media hours, 800 AI credits, 4K export and Underlord.</td>
+<td>Strong speech-first alternative. Test visually driven footage
+without narration alongside talking-head projects.</td>
+</tr>
+<tr class="even">
+<td><a href="https://www.opus.pro/pricing">OpusClip</a></td>
+<td>Starter $15 monthly. Pro $29 monthly or $174 annually, with brand
+kits, motion graphics, multiple ratios and Premiere/Resolve export.</td>
+<td>The PRD's assumption that competitors trap users in MP4 is too
+broad. Test what survives a real handoff.</td>
+</tr>
+<tr class="odd">
+<td><a href="https://www.kapwing.com/pricing">Kapwing</a></td>
+<td>Pro displays $16 per month on the annual view with a shared
+workspace, custom fonts, brand kit, 200 GB and 4K.</td>
+<td>The proposed $39 Creator plan has a difficult comparison on storage
+and resolution. Sell revision speed.</td>
+</tr>
+<tr class="even">
+<td><a href="https://captions.ai/help/docs/project/ai-edit">Captions AI
+Edit</a></td>
+<td>Preset-driven edits include B-roll, transitions, captions, music and
+effects.</td>
+<td>Compare the quality of an initial draft and the effort to change
+only one design choice.</td>
+</tr>
+<tr class="odd">
+<td><a href="https://runway.com/pricing">Runway</a></td>
+<td>Standard $12 per month billed annually, 625 monthly credits,
+equivalent to 52 seconds of Gen-4.5 at listed rates.</td>
+<td>Generated footage consumes a separate budget. Allow imported shots
+and quote generation costs before approval.</td>
+</tr>
+<tr class="even">
+<td><a href="https://creatomate.com/pricing">Creatomate</a></td>
+<td>Essential $45 per month billed annually, 2,000 monthly credits and
+API access. Its 289-short example assumes 30-second 720p vertical
+output.</td>
+<td>A strong substitute for fixed templates. Test where variable shot
+lengths and manual creative decisions matter.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Buying decision.</strong> A podcast team can start with
+Descript or OpusClip. A catalog producing thousands of fixed layouts
+should baseline Creatomate. A finishing artist already using Resolve
+should keep it for grading. The first ATELIER prospect is a team
+producing recurring campaigns where each revision changes enough to
+break a rigid template.</p>
+<h2 id="four-opportunities-to-test">Four opportunities to test</h2>
+<p>These are research questions. No claim of exclusive functionality
+follows from the vendor scan.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Rank</th>
+<th>Proposed workflow</th>
+<th>Smallest experiment</th>
+<th>Evidence against building it</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>Preserve approved elements across variants</td>
+<td>Lock the logo, disclosure and final two seconds. Change the opening,
+price and language across four outputs. Show a before/after list of
+edits.</td>
+<td>Existing templates achieve comparable turnaround or locked fields
+change silently.</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Transfer selected visual traits</td>
+<td>Use an agency-owned reference. Offer palette, cut lengths and type
+rhythm as independent switches. Preview changes on three new shots.</td>
+<td>Editors repeatedly reset suggestions or prefer a saved preset.</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Make Hindi and English revisions predictable</td>
+<td>Use mixed-script copy, project names, rupee amounts and numerals.
+Show uncertain words and line wraps before render.</td>
+<td>Correcting the generated captions takes as long as typing or a
+critical number changes without a warning.</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Reuse an editor's decisions as a recipe</td>
+<td>Save a declarative opening, title animation and closing sequence.
+Apply it to unrelated source clips and inspect each resulting edit.</td>
+<td>Users only duplicate projects and never reuse the recipe outside the
+original campaign.</td>
+</tr>
+</tbody>
+</table>
+<p>Build a library of approved edits, safe layout constraints and
+repeatable evaluation footage with explicit permission. Keep each
+client's data separate. Count accepted suggestions by type. The useful
+learning is which changes survive review, especially after a second
+brief.</p>
+<h2 id="technical-feasibility-and-design-corrections">Technical
+feasibility and design corrections</h2>
+<ul>
+<li><strong>High confidence for a bounded editor.</strong> A common
+project model can drive scene cards and track views. Use integer frames
+and a rational timebase, stable IDs and deterministic ordering. Test
+that switching views and undoing an edit recover the same project. A
+browser recording is a draft. <a
+href="https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API">WebCodecs</a>
+exposes media primitives, and a production pipeline also needs container
+handling, timestamps, audio synchronization and compatibility
+tests.</li>
+<li><strong>Moderate confidence for reference analysis.</strong> A
+rendered video does not uniquely reveal its original LUT, fonts, layers
+or easing curves. Estimate characteristics with confidence and
+adjustable intensity. <a
+href="https://ai.google.dev/gemini-api/docs/video-understanding">Google's
+video documentation</a> describes sampling, including a 1 fps static
+mode that can miss short events. Detect cut boundaries at source
+cadence. Use sampled vision for semantic tags and verify frames near
+cuts. Require licensed references and substitute owned typefaces and
+music.</li>
+<li><strong>Moderate confidence for speech alignment.</strong> Evaluate
+<a href="https://github.com/m-bain/whisperX">WhisperX</a> timestamps
+separately from transcript accuracy. Manually label 100 words across
+English, Hindi and mixed speech with music. Report median and 95th
+percentile word timing error and literal accuracy for names and numbers.
+Fall back to segment scrubbing when alignment fails.</li>
+<li><strong>High uncertainty for the 12–18 second 4K promise.</strong>
+At 24 fps, a minute contains 1,440 frames. An 18-second deadline demands
+80 frames per second across the system including overhead. Thirty
+2-second chunks each hold 48 frames. With 6 seconds spent on scheduling,
+fetching, merging and upload, the remaining 12 seconds require 120
+aggregate fps. At 60 fps that rises to 300. These are requirements, not
+observed performance. A 1 GB input on a 20 Mbps uplink alone takes at
+least 400 seconds. Separate upload, queue, first preview and completed
+master timings.</li>
+<li><strong>Codec decision.</strong> <a
+href="https://developer.nvidia.com/video-codec-sdk">NVIDIA</a> lists
+NVENC encoding for H.264, HEVC and AV1. Use a separate tested ProRes
+encoder. Carry overlap frames across transitions, trim to exact chunk
+boundaries and mix the continuous audio once. Compare distributed output
+with a single-worker reference.</li>
+<li><strong>High operational risk for arbitrary uploads.</strong> Start
+with bounded JSON operations against a copy of the project. Treat
+Markdown as untrusted input. Do not evaluate arbitrary TSX or command
+strings in a browser or shared application process. Defer executable
+plugins until isolation, time limits, network restrictions, revocation
+and permission review have been independently tested.</li>
+</ul>
+<h3 id="dependency-decisions-before-adoption">Dependency decisions
+before adoption</h3>
+<p>The current <a
+href="https://github.com/openvideodev/react-video-editor#license--commercial-usage">OpenVideo
+repository</a> linked by the PRD's DesignCombo path describes different
+terms by organization size. Do not budget on the assumption of MIT. <a
+href="https://github.com/theatre-js/theatre#license">Theatre.js</a>
+distinguishes Apache-licensed core from AGPL Studio. For a hosted curve
+editor, evaluate a custom interpolation layer. <a
+href="https://www.remotion.dev/pricing">Remotion</a> advertises free
+eligibility for individuals and organizations up to three people. Its
+paid automation plan lists $0.01 per render with a $100 monthly minimum.
+<a href="https://www.ffmpeg.org/legal.html">FFmpeg</a> describes
+optional components that change the applicable license. Record exact
+versions, build flags, font and media permissions, plus the distribution
+model for review before launch. Process isolation alone does not settle
+licensing.</p>
+<h2 id="pricing-and-cost-model">Pricing and cost model</h2>
+<p>The PRD proposes $39 Creator and $129 Maison monthly. Test both as
+offers before building billing. The following model assumes 75% gross
+margin as an internal target. All inputs need replacing with measured
+bills.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Monthly scenario</th>
+<th style="text-align: right;">Creator</th>
+<th style="text-align: right;">Maison</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Revenue</td>
+<td style="text-align: right;">$39</td>
+<td style="text-align: right;">$129</td>
+</tr>
+<tr class="even">
+<td>Maximum direct costs at 75% margin</td>
+<td style="text-align: right;">$9.75</td>
+<td style="text-align: right;">$32.25</td>
+</tr>
+<tr class="odd">
+<td>Full storage at $0.0185 per GB-month</td>
+<td style="text-align: right;">$0.93 for 50 GB</td>
+<td style="text-align: right;">$18.50 for 1,000 GB</td>
+</tr>
+<tr class="even">
+<td>Remaining for every other direct cost</td>
+<td style="text-align: right;">$8.82 conservatively</td>
+<td style="text-align: right;">$13.75</td>
+</tr>
+<tr class="odd">
+<td>Assumed completed cloud masters</td>
+<td style="text-align: right;">30</td>
+<td style="text-align: right;">100</td>
+</tr>
+<tr class="even">
+<td>Approximate ceiling per master before other expenses</td>
+<td style="text-align: right;">$0.294</td>
+<td style="text-align: right;">$0.1375</td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://developers.cloudflare.com/r2/pricing/">Cloudflare
+R2</a> lists a transition from $0.015 to $0.0185 per GB-month in 2027.
+The table uses the higher planning rate, ignores free allowances and
+assumes a decimal TB. Budget extra for proxies, versions and failed
+renders. Assuming 60 aggregate L4 GPU-seconds per successful job at <a
+href="https://modal.com/pricing">Modal's listed rate</a> of $0.000206
+per second gives $0.01236 in GPU charges alone. At 600 GPU-seconds that
+becomes $0.1236. Wall time and aggregate worker time differ. Measure
+compute, memory, egress, retries, models, licensing, payment fees and
+support per accepted master. At just 20 paying workspaces, an applicable
+$100 monthly license minimum consumes $5 per workspace.</p>
+<p><strong>Pricing test.</strong> Keep draft previews local. Meter
+source minutes analyzed, storage and completed masters separately. Show
+estimated credits before a cloud job and do not charge twice for
+retries. Begin with limited storage and measured allowances. Defer
+unlimited reference processing and the proposed 20% marketplace
+commission until repeat usage and rights review are established.</p>
+<p><strong>Opportunity sizing.</strong> No verified count of suitable
+agencies was found in the reviewed product sources. Use a bottom-up
+funnel. A scenario with 200 qualified agencies, 20% accepting a trial
+and 25% of those converting yields 10 paying workspaces. At $129 each
+that is $1,290 monthly recurring revenue or $15,480 annualized before
+churn. Halving trial acceptance halves revenue. This is a sensitivity
+example, not a market estimate. At an assumed $15 per editor-hour,
+Maison needs to save 8.6 hours a month, about 26 minutes each across 20
+projects, before switching costs. Replace the hourly input with each
+team's own figure.</p>
+<h2 id="four-week-validation-protocol">Four-week validation
+protocol</h2>
+<ol type="1">
+<li><strong>Week one, discovery.</strong> Recruit six property marketing
+teams and six product studios that make at least ten variants monthly.
+Ask each to show its last approved version, the revision request and the
+finished cut. Record time, software, error types and the person
+approving spend. Avoid leading questions about AI. Use written
+permission and redacted copies.</li>
+<li><strong>Week two, paired benchmark.</strong> Prepare two equivalent
+briefs, each with six clips, an approved end card, music and bilingual
+copy. Produce a 30-second vertical draft. Then swap the opening, revise
+the offer and output both languages in vertical and landscape.
+Counterbalance tool order across editors. Compare each team's usual
+workflow with ATELIER. Record all manual help, uploads, waits and failed
+attempts. Score missing functions as failures. Have a reviewer unaware
+of the tool rate readability, framing, pacing, brand fit and factual
+accuracy.</li>
+<li><strong>Week three, repeat use.</strong> Offer five teams a second
+project using their own assets. Observe whether they reopen without
+assistance. Ask for a paid pilot at the proposed price or document the
+concrete blocker. A verbal compliment does not count. Measure the time
+from opening the brief to reviewer acceptance.</li>
+<li><strong>Week four, decision.</strong> Proposed gates are eight of
+twelve teams completing the revision without assistance, median time
+savings of at least 30%, no changed locked disclosures or prices,
+comparable blind quality and three of five pilots choosing to pay. If
+the workflow wins but price fails, test a smaller allowance. If only
+bulk substitutions win, narrow the product to campaign versioning. If
+accepted quality falls, improve manual corrections before adding
+generation.</li>
+</ol>
+<h3 id="release-evidence-to-collect">Release evidence to collect</h3>
+<p>Log anonymized project ID, tool, brief, device, browser, duration,
+upload seconds, active editor minutes, time waiting, revision count,
+critical errors, accepted exports, direct cost and seven-day reuse. Do
+not collect raw client copy in analytics. Report failures in the
+denominator. For cloud performance, test 10, 30 and 60 seconds of
+footage at 1080p and 4K, simple and layered edits, cold and warm
+workers, and concurrent jobs. Run 30 repeats per critical condition
+before quoting a preliminary p95. Verify frame counts, cut boundaries,
+audio drift below one frame, missing fonts and recovery after
+interruption. Publish hardware and workload alongside any speed
+claim.</p>
+<div id=engineering></div>
+<h1 id="atelier--engineering-blueprint">ATELIER • Engineering
+blueprint</h1>
+<p>13 December 2026 · Proposed architecture for the private alpha’s
+successor</p>
+<h2 id="build-the-shortest-valuable-workflow-first">Build the shortest
+valuable workflow first</h2>
+<p>Start with an agency editor making a 30-second property tour. Import
+a talking-head clip and six walkthrough shots. Preserve the approved
+price and disclaimer, remove gaps, align Hindi and English captions,
+then render a vertical ad and a landscape cut. A client changes the
+price. Update one approved text field, regenerate both outputs, and
+identify exactly which frames changed. That revision is the acceptance
+test for ATELIER.</p>
+<p>The private alpha uses a local browser compositor and real-time
+capture. Everything below is an implementation plan. The uploaded
+transcript describes earlier prototypes but does not supply their code.
+Its speed, compatibility, pricing and enterprise claims require
+independent tests. All performance gates below are proposed
+thresholds.</p>
+<h2 id="1-architectural-decisions">1. Architectural decisions</h2>
+<ul>
+<li>Keep one editor, one versioned timeline and one frame evaluator.
+Integrating multiple complete editors creates conflicting clocks,
+selection states and histories. Borrow individual components only after
+a measured trial.</li>
+<li>Keep familiar editing available offline. Cloud processing starts
+when the user selects a cloud operation and sees what will be uploaded.
+Do not send footage to a model by default.</li>
+<li>Separate the control plane handling identity, project revisions and
+job status from the media plane that decodes files, runs models and
+renders masters. A browser closed during a cloud job must be able to
+reconnect.</li>
+<li>Prefer a single Postgres database with full-text search and optional
+pgvector, one private object store, a durable queue and one container
+image per worker class. Add more services only after measuring a
+bottleneck.</li>
+</ul>
+<h3 id="repository-boundaries">Repository boundaries</h3>
+<ul>
+<li><code>apps/studio-web</code> • TypeScript and React for the shell.
+Keep the current editor available while extracting pure timeline
+functions. Zustand holds selection, viewport and optimistic changes. The
+frame loop runs outside React. Next.js is optional for the authenticated
+account surface.</li>
+<li><code>packages/timeline</code> • Zod runtime schemas, JSON Schema
+for Python, migration fixtures, reducer, operation inversion, timeline
+hashing and time conversion.</li>
+<li><code>packages/compositor</code> • Pure evaluation of a revision at
+frame F into ordered draw operations. Canvas and WebGPU adapters consume
+the same result. Keep fonts, color transforms, effect versions and
+random seeds in the render manifest.</li>
+<li><code>apps/api</code> • TypeScript HTTP application with OIDC
+sessions, workspace membership, object grants, project history, quota
+reservations and signed job events. Never place service keys in the
+browser bundle.</li>
+<li><code>workers/ingest</code>, <code>workers/director</code>,
+<code>workers/render</code> • Isolated consumers for media validation,
+Python analysis and deterministic export. The Director can propose edits
+but cannot write a project.</li>
+<li><code>packages/skill-sdk</code> • Typed operations, capability
+declarations, fixtures and a validator. No arbitrary code execution in
+the initial release.</li>
+</ul>
+<h2 id="2-timeline-contract">2. Timeline contract</h2>
+<p>Preserve the PRD’s MasterTimelineJSON import format. Convert decimal
+seconds at the boundary into integer frames using a rational frame rate.
+Round the start and end separately from absolute timestamps. Keep audio
+positions as 48 kHz sample offsets and original variable-frame-rate
+presentation timestamps in source metadata. Use half-open intervals
+[start, end) so adjacent clips never share a frame.</p>
+<p>Illustrative operation sent to the project API</p>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode json"><code class="sourceCode json"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;schemaVersion&quot;</span><span class="fu">:</span> <span class="dv">2</span><span class="fu">,</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;baseRevision&quot;</span><span class="fu">:</span> <span class="dv">17</span><span class="fu">,</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;operationId&quot;</span><span class="fu">:</span> <span class="st">&quot;op-930&quot;</span><span class="fu">,</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;operations&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;split&quot;</span><span class="fu">,</span><span class="dt">&quot;clipId&quot;</span><span class="fu">:</span><span class="st">&quot;walkthrough&quot;</span><span class="fu">,</span><span class="dt">&quot;atFrame&quot;</span><span class="fu">:</span><span class="dv">96</span><span class="fu">,</span><span class="dt">&quot;newId&quot;</span><span class="fu">:</span><span class="st">&quot;walkthrough-b&quot;</span><span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;setText&quot;</span><span class="fu">,</span><span class="dt">&quot;clipId&quot;</span><span class="fu">:</span><span class="st">&quot;headline&quot;</span><span class="fu">,</span><span class="dt">&quot;value&quot;</span><span class="fu">:</span><span class="st">&quot;Private garden&quot;</span><span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span><span class="dt">&quot;op&quot;</span><span class="fu">:</span><span class="st">&quot;setKey&quot;</span><span class="fu">,</span><span class="dt">&quot;clipId&quot;</span><span class="fu">:</span><span class="st">&quot;walkthrough-b&quot;</span><span class="fu">,</span><span class="dt">&quot;frame&quot;</span><span class="fu">:</span><span class="dv">0</span><span class="fu">,</span><span class="dt">&quot;property&quot;</span><span class="fu">:</span><span class="st">&quot;scale&quot;</span><span class="fu">,</span><span class="dt">&quot;value&quot;</span><span class="fu">:</span><span class="fl">1.04</span><span class="fu">}</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>  <span class="ot">]</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>A project stores resolution, rational fps, color space, assets by
+immutable digest, scene IDs, clip IDs, source ranges, track order,
+transitions, keyframes, transcript references and locked brand fields.
+Derive duration from clip ends. Store a scene’s ownership of its clips
+once. Moving a scene shifts all attached clips atomically. Keep a
+background score independent unless explicitly linked. A split preserves
+source position and interpolates a boundary keyframe. Validate trimmed
+source handles before allowing a dissolve.</p>
+<p>Flow is a projection of scene groups. Precision exposes FX, type,
+overlays, media and audio. Switching modes must produce zero operations.
+If an advanced overlap cannot be represented in Flow, show a protected
+group that opens in Precision. Never flatten those edits. Presence,
+cursor and current zoom stay outside revision data.</p>
+<p>Validate all operations against the current revision, membership,
+locked fields, source duration, unique IDs, finite numeric ranges,
+allowed properties and maximum resource use. Reject the whole batch on
+error. Persist the forward and inverse operations together. Undo creates
+a new revision. Save a snapshot every 50 edits and at export. Replaying
+the intervening operations must yield the same canonical hash.</p>
+<h2 id="3-playback-and-media-ingestion">3. Playback and media
+ingestion</h2>
+<ol type="1">
+<li>Inspect codecs and dimensions before allocating large buffers. Probe
+actual decoder and encoder configurations. <a
+href="https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API">MDN’s
+WebCodecs guide</a> explains both device variability and the separate
+need for a demuxer and muxer. Trial Mediabunny for MP4/WebM I/O. Keep
+HTML media playback as a fallback.</li>
+<li>Use a dedicated worker for decoding and prefetch. Limit buffered
+frames, close released VideoFrames, and cancel obsolete seeks. A 3840 ×
+2160 RGBA frame occupies 31.6 MiB. Eight uncompressed frames already
+consume about 253 MiB before GPU copies. Prefer 540p or 720p proxies
+while interacting.</li>
+<li>Anchor playback to the audio clock. For a seek, decode from the
+preceding keyframe and discard up to the requested timestamp. Drop late
+preview frames only. Render every frame for master export. On GPU loss
+recreate the device or switch to Canvas with reduced preview
+resolution.</li>
+<li>Start with SDR Rec.709. Normalize input rotation, pixel aspect,
+transfer and range metadata. Composite in linear light using
+premultiplied alpha. Use a tested output conversion and preserve
+metadata. Flag HDR until a validated tone-map path exists. Pin font
+files and shaping for Hindi conjuncts, mixed scripts and line
+wrapping.</li>
+<li>Local drafts use IndexedDB for revisions and browser file storage
+for large media when available. Report quota errors and provide a
+portable manifest with relink by digest. A manifest alone cannot recover
+source media.</li>
+<li>Cloud uploads use a new quarantine key with a short-lived <a
+href="https://developers.cloudflare.com/r2/api/s3/presigned-urls/">R2
+presigned PUT</a>. Restrict CORS to the application origin. Treat links
+as bearer credentials. Validate actual bytes, checksum, track count and
+decode limits in an isolated worker. Promote the verified copy to a new
+immutable key, then create thumbnails, waveform peaks, proxy, transcript
+and tags. Reject unsupported files with a conversion hint.</li>
+</ol>
+<h2 id="4-api-and-data-ownership">4. API and data ownership</h2>
+<p>Use workspace-scoped primary or composite foreign keys and tenant
+policies on every data table. Derive the user from the session, resolve
+membership on every request and check it again when granting downloads.
+Roles are owner, editor and viewer. Require a separate export permission
+when client footage is restricted.</p>
+<ul>
+<li><code>workspaces / memberships</code> hold role and policy.
+<code>projects / revisions</code> hold head revision, hash, author,
+snapshot pointer and operation batch. A unique project and operation ID
+prevents duplicate writes.</li>
+<li><code>assets / derivatives / rights</code> hold digest, object key,
+duration, owner, permitted uses, expiry and provenance.
+<code>segments</code> stores timestamped transcript, embedding version
+and tags. Apply workspace and permitted-use filters before ranking.</li>
+<li><code>jobs / attempts / outbox</code> hold input digest, lease,
+progress, cost, output and retry state.
+<code>usage_ledger / entitlements / audit_events</code> track reserves,
+settlement, plan limits and sensitive actions.</li>
+<li><code>POST /v1/projects/{id}/edits</code> accepts the batch above.
+Return the revision and hash on success, 409 plus current head on
+conflict, or 422 plus the failed operation index on invalid input.
+Rebase only independent edits. Show a choice for competing trims.</li>
+<li><code>POST /v1/assets</code> reserves bytes and returns an upload
+grant. <code>POST /v1/assets/{id}/complete</code> schedules inspection.
+<code>GET /v1/assets/{id}</code> returns readiness and allowed
+derivatives.</li>
+<li><code>POST /v1/projects/{id}/proposals</code> accepts a revision,
+selected assets and task. <code>POST /v1/projects/{id}/renders</code>
+pins a revision and output preset. Return 202 with a job ID.
+<code>GET /v1/jobs/{id}</code> supports reconnect and polling.
+<code>DELETE /v1/jobs/{id}</code> requests cancellation.</li>
+</ul>
+<p>Commit a job row, quota reserve and outbox event in the same
+transaction. Workers lease jobs, heartbeat and write temporary results.
+Verify output before an atomic publish. On transient loss retry twice
+with jitter. Send corrupt media straight to a user-visible failure.
+Settle usage once by unique job ID and release unused reserves. A job
+cancelled before completion must never replace a prior master.</p>
+<h2 id="5-ai-director-reference-analysis-and-extensions">5. AI Director,
+reference analysis and extensions</h2>
+<ul>
+<li>Transcribe a mono speech proxy with multilingual Whisper, then apply
+<a href="https://github.com/m-bain/whisperX">WhisperX</a> forced
+alignment where the language is supported. Keep uncertain words at
+segment granularity. Evaluate Hindi, English and code-switching
+separately. Compare against human-marked speech and check names, numbers
+and currency manually. Caption corrections do not alter the source
+voice.</li>
+<li>Detect cuts on consecutive proxy frames with <a
+href="https://www.scenedetect.com/docs/latest/api/detectors.html">PySceneDetect
+AdaptiveDetector</a>. Mark flashes, pans and fades for review. Feed
+representative frames per shot, transcript windows and approved asset
+IDs to a pinned Gemini Flash-class model. <a
+href="https://ai.google.dev/gemini-api/docs/video-understanding">Gemini’s
+default one-frame-per-second sampling</a> can miss rapid edits. Keep
+frame timing under deterministic code.</li>
+<li>Compute a reference profile from median shot duration, duration
+quantiles, five palette clusters, luma percentiles, motion intensity and
+type placement. Offer independently adjustable pacing and grade. A
+finished frame cannot uniquely identify the original LUT, scene lighting
+or font. Label the result an approximation. Never transfer reference
+logos, voices or footage automatically.</li>
+<li>Find candidate B-roll through lexical and embedding search, then
+rerank by usable length, orientation, continuity and relevance. Ask the
+model for a bounded operation list with source IDs, rationale and
+confidence. Reject unknown clips, invented claims and over-budget edits.
+Show a before/after preview and apply approved changes in one undoable
+transaction. Fall back to manual editing on model failure.</li>
+<li>For variants, reference a shared master plus crop and layout
+overrides. Track the subject, then constrain crops by text safety
+margins. Flag ambiguous faces for manual repositioning. Keep disclaimers
+readable in every output.</li>
+<li>Start skills with typed JSON recipes. Treat uploaded Markdown as
+untrusted text for translation to a reviewed recipe. Do not interpret
+arbitrary shell commands, package installs, remote URLs or scripts.
+Imported After Effects projects require an authorized export to
+supported media or a separately rebuilt native effect. Verify
+redistribution rights for each pack.</li>
+<li>Consider executable skills only after a separate isolation review.
+Require disposable microVMs, no secrets or network, read-only approved
+inputs, CPU and memory caps, a five-second execution budget, bounded
+output and full patch validation. Defer third-party code sales,
+generated voice and lip sync until rights, consent and abuse-reporting
+controls are tested.</li>
+</ul>
+<h2 id="6-export-pipeline-and-feasibility">6. Export pipeline and
+feasibility</h2>
+<p>Browser capture is a draft path. For a master, freeze the timeline
+hash, source digests, font digests, evaluator version, seed and export
+preset. Decode originals at source timestamps. Evaluate each output
+frame at its absolute index using the shared evaluator in a pinned
+worker environment. Composite, encode video, mix the full audio program
+once, mux, inspect with ffprobe and verify playback before offering the
+download.</p>
+<p>Use H.264 and AAC in MP4 for the first supported master. Benchmark
+CPU encoding against GPU H.264 on <a
+href="https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-application-note/index.html">supported
+NVENC hardware</a>. Budget separate CPU capacity for ProRes. Hardware
+encoding alone does not accelerate typography layout, masks, decoding,
+storage or queue delays.</p>
+<p>A 60-second 4K film at 24 fps contains 1,440 frames. An 18-second
+finish requires 80 frames per second end to end. With six seconds
+consumed by queueing, setup and finalization, that rises to 120 fps. At
+60 fps the same budget needs 300 fps. A 1 GB upload at 20 Mbps alone
+takes roughly 400 seconds. Measure from both upload start and
+assets-ready time. The PRD’s 12–18 seconds remains an experiment.</p>
+<p>Start with a single-worker baseline. Compare 1, 4, 8 and 16 workers
+using the same 60-second clips. For two-second chunks, partition by
+absolute frame ranges, decode with transition and motion-blur handles,
+discard padding, start independent groups of pictures and verify
+timestamps at each seam. Render stateful effects sequentially unless
+their state can be checkpointed. Compare pre-encode frames to the
+baseline and decode the final file to check drift. Never mix compressed
+audio separately per chunk.</p>
+<p>Track cold and warm p50/p95, failures, bytes read and cost per
+successful minute across simple cuts, text-heavy edits and stacked
+effects. Example only, eight workers billed for 30 seconds each at an
+assumed $1.50 per hour cost $0.10 before storage, inference and retries.
+Actual rates and measured utilization must replace these inputs before
+pricing.</p>
+<h2 id="7-release-plan-and-operating-gates">7. Release plan and
+operating gates</h2>
+<p>Indicative milestones for a small team. A failed gate moves the next
+date. The first 90 days target a limited beta.</p>
+<ol type="1">
+<li><strong>Days 1–14 • Timeline foundations.</strong> Extract the
+reducer, write a legacy importer and preserve original files. Require
+100 round trips between modes with identical hashes, exact undo after a
+split and zero drift on a ten-minute fractional-rate fixture.</li>
+<li><strong>Days 15–30 • Editing reliability.</strong> Add proxy
+playback, five tracks, keyboard trim, Bézier interpolation, local
+recovery and a single-worker 1080p export. Require 30 consecutive
+successful fixture exports, A/V sync within one frame, and explicit
+errors for unsupported sources.</li>
+<li><strong>Days 31–45 • Private cloud.</strong> Provision identity,
+Postgres, private storage, queue, secrets and budget alerts. Test two
+independent workspaces, expired grants, upload interruption, job replay,
+deletion propagation and restoration from backup. Require zero
+cross-workspace reads or writes.</li>
+<li><strong>Days 46–60 • Assisted edits.</strong> Benchmark 30 consented
+clips split evenly across Hindi, English and Hinglish. Compare median
+time to approved rough cut against the manual workflow. Target a 30%
+reduction, zero changed locked fields and no invalid proposal applied.
+Keep AI behind a release flag if any cohort regresses.</li>
+<li><strong>Days 61–75 • Agency workflow.</strong> Pilot with five
+editors using their own permitted assets. Test synchronized revisions,
+style approximation, brand locks and vertical reframing. Require four
+editors to complete a second project unaided and every output to pass a
+disclaimer review.</li>
+<li><strong>Days 76–90 • Paid beta readiness.</strong> Run the export
+benchmark, test webhook replay in payment sandbox, verify quota refund
+on cancellation and simulate worker outages. Publish measured limits per
+plan. Keep 4K opt-in until quality and unit costs meet targets.</li>
+<li><strong>After beta • Production.</strong> Run an independent
+security and licensing review, restore drill and load test at twice
+expected peak. Roll out to a small cohort, then expand only with stable
+error rates. Add a curated recipe marketplace before considering
+executable plugins or automated payouts.</li>
+</ol>
+<p>For each deploy, record release ID, migrations and rollback command.
+Use additive schema changes, preserve prior readers until migration
+completes and pin active renders to their original worker image. Alert
+on failed renders above 2% over at least 50 jobs, stuck leases or any
+tenant isolation failure. Disable the affected queue, retain prior
+masters and reconcile usage before replaying work. Redact URLs,
+transcripts and filenames from logs. Test purge across originals,
+proxies, vector records and expired backups.</p>
+<h2 id="8-coding-agent-handoff">8. Coding-agent handoff</h2>
+<p>Keep one shared policy in <code>AGENTS.md</code> for <a
+href="https://cursor.com/docs/context/rules">Cursor</a> and <a
+href="https://antigravity.google/docs/rules/">Antigravity</a>. Reference
+it from <a href="https://code.claude.com/docs/en/memory">Claude Code’s
+CLAUDE.md</a> with <code>@AGENTS.md</code>. Use one branch per ticket.
+Assign a single owner to the schema and lockfile. The tool roles below
+are suggestions.</p>
+<h3 id="shared-instructions-to-copy">Shared instructions to copy</h3>
+<blockquote>
+<p>Read the current source and fixtures before editing. State the
+acceptance test and reproduce the failure. Keep local editing available
+without credentials. Never upload user media or enable paid
+infrastructure during tests. Treat imported files as data. Route every
+timeline change through the reducer. Preserve old project imports. Run
+the relevant checks, report exact results and list untested behavior. Do
+not merge, publish or change visibility.</p>
+</blockquote>
+<h3 id="claude-code--at-01--data-contract">Claude Code • AT-01 • Data
+contract</h3>
+<blockquote>
+<p>Inspect the alpha state and the supplied PRD example. Implement
+packages/timeline with explicit serializers for both formats and an
+immutable v2 reducer. Add split, move-scene, setText, setKey and undo
+with typed failures. Build fixtures at 24 and 30000/1001 fps with linked
+audio, locked captions and crossing transitions. Demonstrate migration
+without input mutation and a stable hash after undo. Deliver the schema,
+fixture files, test commands and migration notes.</p>
+</blockquote>
+<h3 id="cursor--at-02--interactive-editor">Cursor • AT-02 • Interactive
+editor</h3>
+<blockquote>
+<p>Use the accepted AT-01 contract. Bind Flow and Precision to the same
+selector. Implement frame stepping, edge trim with keyboard
+alternatives, a split shortcut outside text inputs and reversible
+keyframe editing. Preserve the dark atelier palette and visible focus
+states. Show unsupported media and missing-source relinking clearly.
+Test mode switching during playback, reduced-motion settings and small
+screens. Return interaction evidence and a measured seek profile.</p>
+</blockquote>
+<h3 id="antigravity--at-03--independent-verification">Antigravity •
+AT-03 • Independent verification</h3>
+<blockquote>
+<p>Use generated color bars, a click track, short Hindi titles and
+variable-rate footage. Record expected frames first. Import, trim,
+split, change grade, undo, reopen and export. Decode the result and
+compare duration, timestamps, text bounds, sound alignment and
+transition seams. Test invalid media and unavailable storage. Report
+browser, platform, expected versus observed result and the smallest
+reproducer for each failure. Keep release flags unchanged.</p>
+</blockquote>
+<h3 id="next-tickets">Next tickets</h3>
+<ul>
+<li>AT-04 follows AT-01. Implement authenticated revision writes,
+private uploads and an outbox queue. Replay a request twice and prove
+one mutation and one charge reservation.</li>
+<li>AT-05 follows AT-03 and AT-04. Implement one deterministic worker
+and benchmark before enabling parallelism. Attach output probes, seam
+comparisons and a cost report.</li>
+<li>AT-06 follows AT-04. Implement model adapters with recorded,
+permission-cleared fixtures. Test empty, malformed and stale proposals.
+Enforce preview and approval.</li>
+<li>AT-07 follows AT-05 and AT-06. Run the property-tour acceptance
+test, compare both aspect ratios, rehearse rollback and document
+remaining blockers.</li>
+</ul>
+<h2 id="9-dependency-decisions-before-commercial-release">9. Dependency
+decisions before commercial release</h2>
+<p><a
+href="https://github.com/theatre-js/theatre#license">Theatre.js</a>
+distinguishes Apache-licensed core from AGPL Studio. Evaluate the core
+independently and implement the editor controls in-house. <a
+href="https://www.remotion.dev/docs/license">Remotion</a> has its own
+commercial eligibility and pricing rules. Keep it optional. <a
+href="https://ffmpeg.org/legal.html">FFmpeg</a> terms depend on build
+options and linked components. Record the precise binary, build flags
+and distribution model. Process separation alone does not settle
+licensing obligations.</p>
+<p>Before shipping any fork, capture repository URL, exact commit,
+package-level license, transitive dependencies, asset permissions,
+required notices and review owner. Do the same for model weights, fonts,
+sound packs and footage. The transcript’s repository descriptions are
+leads for review. They are insufficient evidence for redistributing
+third-party code or assets.</p>
+<div id="repos"></div>
+<h1 id="atelier--repository-decisions">ATELIER • Repository
+decisions</h1>
+<p>13 December 2026 · Private alpha · Source and licensing review</p>
+<p><strong>Decision.</strong> Keep the current editor as a baseline. Own
+the timeline, edit commands, brand rules and review experience. Adopt a
+library only when it passes a small comparison against that baseline.
+None of the 16 upstream projects below is bundled with this alpha. The
+ZIP includes the working ATELIER code and the assessment of those
+projects.</p>
+<p><strong>Why this matters.</strong> A property agency approves an
+edit, then changes the price. A reliable system must update that text
+across approved versions without shifting a cut or touching the
+disclaimer. Owning the timeline makes that test independent of which
+editor, speech model or renderer is used.</p>
+<h2 id="repository-shortlist">Repository shortlist</h2>
+<p>Each name links to the upstream project. First means a candidate for
+the next implementation sprint. Pilot means test in isolation. Later
+means demand or performance should justify it. Reference means compare
+behavior. Hold means resolve terms before integration. License labels
+reflect upstream disclosures, subject to version-specific review.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Repository</th>
+<th>Decision</th>
+<th>License signal</th>
+<th>ATELIER use and acceptance check</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a
+href="https://github.com/OpenCut-app/OpenCut">OpenCut-app/OpenCut</a></td>
+<td>Reference</td>
+<td>MIT</td>
+<td>Compare media bin and timeline interactions in an isolated demo.
+Score the same six-shot edit against ATELIER. Check asset and subpackage
+terms before reuse.</td>
+</tr>
+<tr class="even">
+<td><a
+href="https://github.com/openvideodev/react-video-editor">openvideodev/react-video-editor</a></td>
+<td>Hold</td>
+<td>Custom dual license</td>
+<td>The former DesignCombo link redirects here. Confirm company
+eligibility, redistribution and Remotion terms before any fork. Keep the
+existing editor if rights are unclear.</td>
+</tr>
+<tr class="odd">
+<td><a href="https://github.com/colinhacks/zod">colinhacks/zod</a></td>
+<td>First</td>
+<td>MIT</td>
+<td>Validate versioned timeline JSON at import and every agent boundary.
+Reject negative durations, missing source IDs and unknown
+operations.</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/pmndrs/zustand">pmndrs/zustand</a></td>
+<td>First</td>
+<td>MIT</td>
+<td>Use the vanilla store for selection, commands and undo. Keep blobs
+outside history. Verify undo restores the exact previous document.</td>
+</tr>
+<tr class="odd">
+<td><a
+href="https://github.com/TanStack/virtual">TanStack/virtual</a></td>
+<td>Later</td>
+<td>MIT</td>
+<td>Virtualize the media bin when thumbnail count becomes expensive.
+Benchmark 1,000 assets and keyboard navigation before adopting.</td>
+</tr>
+<tr class="even">
+<td><a
+href="https://github.com/dockview/dockview">dockview/dockview</a></td>
+<td>Later</td>
+<td>MIT base, proprietary enterprise</td>
+<td>Put vault, preview and inspector into resizable panels. Restrict
+dependencies to community packages. Test restoring layouts after a panel
+disappears.</td>
+</tr>
+<tr class="odd">
+<td><a
+href="https://github.com/Vanilagy/mediabunny">Vanilagy/mediabunny</a></td>
+<td>Pilot</td>
+<td>MPL-2.0</td>
+<td>Prototype timestamp-aware demux and mux for WebCodecs. Keep
+modifications isolated and review source availability duties. Test
+variable-rate phone video and unsupported codecs.</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/bbc/peaks.js">bbc/peaks.js</a></td>
+<td>Hold</td>
+<td>LGPL-3.0</td>
+<td>Compare waveform controls with drawing min/max peaks on Canvas.
+Check browser distribution and relinking obligations before
+shipping.</td>
+</tr>
+<tr class="odd">
+<td><a
+href="https://github.com/motion-canvas/motion-canvas">motion-canvas/motion-canvas</a></td>
+<td>Reference</td>
+<td>MIT</td>
+<td>Evaluate a masked title rise at frames 0, 12 and 24. Keep animation
+data in the ATELIER schema so a renderer can be replaced.</td>
+</tr>
+<tr class="even">
+<td><a
+href="https://github.com/theatre-js/theatre">theatre-js/theatre</a></td>
+<td>Pilot</td>
+<td>Apache-2.0 core, AGPL-3.0 Studio</td>
+<td>Test only core for curve interpolation. Build original keyframe
+controls. Verify the browser bundle excludes Studio and review
+dependencies.</td>
+</tr>
+<tr class="odd">
+<td><a
+href="https://github.com/remotion-dev/remotion">remotion-dev/remotion</a></td>
+<td>Hold</td>
+<td>Custom license</td>
+<td>Benchmark React motion templates only after confirming SaaS and
+rendering terms. Compare first-frame cost with the native
+compositor.</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/FFmpeg/FFmpeg">FFmpeg/FFmpeg</a></td>
+<td>Pilot</td>
+<td>Build-dependent LGPL or GPL</td>
+<td>Generate proxies and probe audio timestamps in a separate worker.
+Archive the binary hash, build configuration, linked codecs and license
+output. Review distribution separately.</td>
+</tr>
+<tr class="odd">
+<td><a href="https://github.com/openai/whisper">openai/whisper</a></td>
+<td>Pilot</td>
+<td>MIT code and weights</td>
+<td>Transcribe permissioned Hindi and English material locally. Score
+names, prices and numbers manually. Return segments for editor
+approval.</td>
+</tr>
+<tr class="even">
+<td><a
+href="https://github.com/m-bain/whisperX">m-bain/whisperX</a></td>
+<td>Later</td>
+<td>BSD-2-Clause code</td>
+<td>Align transcript words after transcription. Check language coverage,
+alignment weights and speaker model permissions separately. Fall back to
+segment timestamps.</td>
+</tr>
+<tr class="odd">
+<td><a
+href="https://github.com/Breakthrough/PySceneDetect">Breakthrough/PySceneDetect</a></td>
+<td>Pilot</td>
+<td>BSD-3-Clause</td>
+<td>Extract candidate cuts for a reference pacing profile. Count false
+cuts on flash frames and missed dissolves against hand labels.</td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/e2b-dev/E2B">e2b-dev/E2B</a></td>
+<td>Later</td>
+<td>Apache-2.0 repository</td>
+<td>Evaluate disposable skill execution with no secrets, blocked network
+and strict limits. Check service pricing and data terms. Start with
+declarative JSON only.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-to-build-in-your-own-repository">What to build in your own
+repository</h2>
+<p>Use one private repository while one team owns delivery. Keep
+optional forks separate and preserve their upstream history and notices.
+The hosted alpha already has a private Sites source repository. The
+archive is a source snapshot without Git history. No GitHub mirror was
+created.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Proposed location</th>
+<th>Responsibility</th>
+<th>First test</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>apps/studio</td>
+<td>Move index.html and studio.js here after recording baseline
+behavior</td>
+<td>Existing six scenes still open</td>
+</tr>
+<tr class="even">
+<td>packages/timeline</td>
+<td>Migrations, schema, rational frame rates, operations and
+history</td>
+<td>Split at frame 36 preserves 576 total frames</td>
+</tr>
+<tr class="odd">
+<td>packages/compositor</td>
+<td>Pure frame evaluation, layer ordering and motion curves</td>
+<td>Compare preview and export at each cut</td>
+</tr>
+<tr class="even">
+<td>packages/skills</td>
+<td>Allowlisted edit proposals and review diffs</td>
+<td>Reject attempts to change a locked caption</td>
+</tr>
+<tr class="odd">
+<td>apps/api</td>
+<td>Ownership, revisions, signed media access and job status</td>
+<td>Cross-account reads fail and stale writes conflict</td>
+</tr>
+<tr class="even">
+<td>workers/media</td>
+<td>Proxy, thumbnail, audio peaks and source metadata</td>
+<td>Handle rotated phone footage with audio</td>
+</tr>
+<tr class="odd">
+<td>workers/analysis</td>
+<td>Speech, shot boundaries and reference style statistics</td>
+<td>Missing model returns a recoverable job state</td>
+</tr>
+<tr class="even">
+<td>workers/render</td>
+<td>Frozen snapshot, rendering, mux and quality checks</td>
+<td>Retry one segment without duplicating a frame</td>
+</tr>
+<tr class="odd">
+<td>tests/fixtures</td>
+<td>Synthetic and licensed clips with expected decisions</td>
+<td>Track rights, checksums and expected frame counts</td>
+</tr>
+</tbody>
+</table>
+<h2 id="first-three-pull-requests">First three pull requests</h2>
+<ol type="1">
+<li><strong>Claude Code — schema.</strong> Work on
+feat/timeline-contract. Convert the existing clip array into ordered
+tracks. Map n to durationFrames, offset to sourceInFrames and m to a
+stable asset identifier. Derive start frames by cumulative sum. Keep the
+old document until round-trip tests pass. Commit fixtures and validation
+errors with the migration.</li>
+<li><strong>Cursor — independent editing.</strong> Branch from the
+reviewed schema. Add body drag, edge trim and keyboard nudges for a
+single title. Put pointer previews outside undo history. Commit one
+command on release. Escape cancels. A title must span two scenes without
+moving either scene. Test both editing views.</li>
+<li><strong>Antigravity — verification.</strong> In a clean checkout
+reproduce the six-scene baseline. Export at 16:9 and 9:16. Probe real
+frame counts and audio timestamps. Compare cut boundaries, retain
+failure traces, and block promotion on drift greater than one frame.
+Record browser, hardware and input checksums. Do not modify expected
+outputs merely to pass.</li>
+</ol>
+<p>Use one owner per branch. Require review for schema, dependency and
+deployment changes. Keep secrets outside the repository. Store large
+licensed assets outside Git. Promote a tested commit and keep a previous
+build plus a compatible document reader for rollback.</p>
+<h2
+id="running-the-source-and-preparing-an-optional-private-github-copy">Running
+the source and preparing an optional private GitHub copy</h2>
+<p>Extract the ZIP into a new directory. Open a terminal there and run
+the following locally.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">node</span> <span class="at">--check</span> studio.js</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> http.server 8080 <span class="at">--bind</span> 127.0.0.1</span></code></pre></div>
+<p>Open <a href="http://127.0.0.1:8080">http://127.0.0.1:8080</a> in
+Chrome. No dependency install or API key is required for this baseline.
+If you later want a separate GitHub repository, create an empty private
+repository first. After reviewing the files, use these commands in the
+extracted copy only. Replace YOUR_ACCOUNT with the owner name.</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> init <span class="at">-b</span> main</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> add index.html studio.js film.png guide.html README.md research.md architecture.md repositories.md repositories.csv ATELIER-master.md</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> diff <span class="at">--cached</span> <span class="at">--stat</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> commit <span class="at">-m</span> <span class="st">&quot;Preserve ATELIER private browser alpha and design decisions&quot;</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> remote add origin https://github.com/YOUR_ACCOUNT/atelier-private.git</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> push <span class="at">-u</span> origin main</span></code></pre></div>
+<p>That optional mirror has no deployment connection. Keep the hosted
+repository as the release authority until you deliberately change the
+deployment workflow.</p>
+<h2 id="before-adopting-any-dependency">Before adopting any
+dependency</h2>
+<p>Use repositories.csv as the decision register. For each proposed
+package record a release tag and immutable commit, inspect the exact
+package license and notices, inventory transitive dependencies, verify
+recent maintenance and supported runtimes, and assign a reviewer. Run a
+representative benchmark and capture the fallback. Recheck when
+upgrading. A public repository alone gives no assurance about bundled
+stock footage, fonts, weights, hosted APIs or commercial deployment.</p>
+<p>Review the <a
+href="https://github.com/designcombo/react-video-editor">original
+DesignCombo redirect</a>, <a
+href="https://www.remotion.dev/docs/license">Remotion terms</a>, <a
+href="https://ffmpeg.org/legal.html">FFmpeg legal notes</a> and <a
+href="https://www.mozilla.org/en-US/MPL/2.0/FAQ/">Mozilla MPL FAQ</a>
+before making a commercial decision. This inventory is a preliminary
+technical screen. No third-party commit has been approved, installed,
+benchmarked or audited here.</p>
+</html>
