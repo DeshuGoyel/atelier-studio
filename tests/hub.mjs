@@ -1,0 +1,87 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import app from '../worker/index.js'
+import {createHash} from 'node:crypto'
+const files=new Map()
+const PROJECTS={
+ async get(k){return files.get(k)},
+ async put(k,v,opts={}){
+  const old=files.get(k),cond=opts.onlyIf
+  if(cond&&(cond.etagMatches&&old?.etag!==cond.etagMatches||cond.etagDoesNotMatch&&old))return null
+  const entry={key:k,etag:crypto.randomUUID(),text:async()=>v,customMetadata:opts.customMetadata,body:v}
+  files.set(k,entry);return entry
+ },
+ async list({prefix}){return {objects:[...files.values()].filter(x=>x.key.startsWith(prefix))}}
+}
+const post=(path,body,extra={},user='owner')=>app.fetch(new Request('https://app.example/api/'+path,{method:'POST',headers:{origin:'https://app.example','x-studio':'1','oai-authenticated-user-id':user},body:JSON.stringify(body)}),{PROJECTS,...extra})
+const steps=[{seconds:2,look:'Noir'}]
+test('collaborating editors cannot overwrite a stale revision',async()=>{
+ const path='v1/exchange'
+ const {room}=await (await post(path,{op:'create',steps})).json()
+ assert.ok(room)
+ const push={op:'push',room,steps,rev:1}
+ const writes=await Promise.all([post(path,push),post(path,push,{},'another')])
+ assert.deepEqual(writes.map(x=>x.status).sort(),[200,409])
+ assert.equal((await post(path,{op:'push',room,steps,rev:1})).status,409)
+ assert.equal((await post(path,{op:'read',room:crypto.randomUUID()})).status,400)
+})
+test('recipe exchange shares only validated fields',async()=>{
+ const path='v1/exchange'
+ assert.equal((await post(path,{op:'publish',title:'bad',steps:[{code:'untrusted'}]})).status,400)
+ const {key}=await (await post(path,{op:'publish',title:'demo',steps})).json()
+ assert.deepEqual(await (await post(path,{op:'load',key},{},'reviewer')).json(),{steps})
+})
+test('cloud branding isolated by identity',async()=>{
+ await post('v1/brand',{action:'save',name:'Test',color:'#ff5500'})
+ assert.deepEqual(await (await post('v1/brand',{}, {},'other')).json(),{})
+})
+test('vision accepts complete shot order and rejects duplicate ids',async()=>{
+ const old=global.fetch
+ try{
+ let shots=[{index:0,seconds:2},{index:1,seconds:1}]
+ global.fetch=async()=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({shots})}]}]})
+ const run=()=>post('vision',{prompt:'test',pictures:Array(2).fill('data:image/jpeg;base64,YQ==')},{OPENAI_API_KEY:'mock'})
+ assert.equal((await run()).status,200)
+ shots[1].index=0
+ assert.equal((await run()).status,400)
+ }finally{global.fetch=old}
+})
+test('single credit cannot fund concurrent requests',async()=>{
+ const old=global.fetch,env={STRIPE_SECRET:'test',STRIPE_PRICE:'price',PLAN_CREDITS:'1',OPENAI_API_KEY:'test'}
+ const id=createHash('sha256').update('owner').digest('hex')
+ await PROJECTS.put(id+'/billing',JSON.stringify({sub:'sub',customer:'abc'}))
+ try{
+ global.fetch=async url=>url.includes('stripe.com')?Response.json({customer:'abc',items:{data:[{price:{id:'price'},current_period_start:100}]},status:'active'}):Response.json({output:[{content:[{type:'output_text',text:'{"seconds":1}'}]}]})
+ const run=()=>post('direct',{prompt:'test'},env)
+ const result=await Promise.all([run(),run()])
+ assert.deepEqual(result.map(r=>r.status).sort(),[200,402])
+ assert.equal((await (await post('v1/credits',{},env)).json()).remaining,0)
+ }finally{global.fetch=old}
+})
+test('queued result requires original owner',async()=>{
+ const old=global.fetch,job=crypto.randomUUID(),media=crypto.randomUUID(),env={RENDER_SECRET:'test',RENDER_URL:'https://render.example/encode'}
+ const id=createHash('sha256').update('owner').digest('hex')
+ await PROJECTS.put(id+'/media/'+media,'test')
+ try{
+ global.fetch=async url=>url.endsWith('/jobs')?Response.json({job}):new Response(null,{status:202})
+ assert.deepEqual(await (await post('render',{media,background:true},env)).json(),{job})
+ assert.equal((await post('render',{job},env,'other')).status,400)
+ assert.equal((await post('render',{job},env)).status,202)
+ }finally{global.fetch=old}
+})
+test('declarative plugin rules merge in order and disallow code execution',async()=>{
+ const body={version:1,shots:['still','video'],rules:[{when:'all',set:{Push:1}},{when:'video',set:{Push:12}}]}
+ assert.deepEqual((await (await post('v1/plugins/run',body)).json()).steps,[{Push:1},{Push:12}])
+ body.rules[0].command='execute'
+ assert.equal((await post('v1/plugins/run',body)).status,400)
+ assert.equal((await post('v1/developer/compile',body)).status,401)
+})
+test('developer compile checks bearer and returns a bounded plan',async()=>{
+ const token='test'.repeat(12)
+ const request=auth=>{
+  const body=JSON.stringify({version:1,shots:['still'],rules:[{when:'all',set:{Push:5}}]})
+  return app.fetch(new Request('https://example.org/api/v1/developer/compile',{method:'POST',headers:{'content-length':String(body.length),authorization:'Bearer '+auth},body}),{DEVELOPER_TOKEN:token})
+ }
+ assert.equal((await request('incorrect')).status,401)
+ assert.deepEqual(await (await request(token)).json(),{steps:[{Push:5}]})
+})

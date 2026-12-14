@@ -1,6 +1,16 @@
 import {createServer} from 'node:http'
 import app from '../dist/server/index.js'
-const data=new Map(),env={LOCAL_DEV:true,OLLAMA_MODELS:process.env.OLLAMA_MODELS,PROJECTS:{async list({prefix}){return {objects:[...data.values()].filter(x=>x.key.startsWith(prefix))}},async put(key,body,meta){data.set(key,{key,body:await new Response(body).arrayBuffer(),...meta,uploaded:new Date()})},async get(k){return data.get(k)}}}
+import {randomUUID} from 'node:crypto'
+const data=new Map(),env={LOCAL_DEV:true,OLLAMA_MODELS:process.env.OLLAMA_MODELS,PROJECTS:{
+ async list({prefix}){return {objects:[...data.values()].filter(x=>x.key.startsWith(prefix))}},
+ async put(key,body,options={}){
+  const bytes=await new Response(body).arrayBuffer()
+  const previous=data.get(key),cond=options.onlyIf
+  if(cond&&(cond.etagMatches&&previous?.etag!==cond.etagMatches||cond.etagDoesNotMatch==='*'&&previous))return null
+  const entry={key,etag:randomUUID(),body:bytes,text:async()=>new TextDecoder().decode(bytes),customMetadata:options.customMetadata,uploaded:new Date()}
+  data.set(key,entry);return entry
+ },async get(k){return data.get(k)}
+}}
 createServer(async(req,res)=>{
  if(!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host)&&process.env.OLLAMA_MODELS){res.writeHead(403);res.end();return}
  const origin='http://'+req.headers.host

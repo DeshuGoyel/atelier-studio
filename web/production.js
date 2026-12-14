@@ -126,10 +126,10 @@ function action(id,fn){
  let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
 }
 $('quick').onclick=()=>{
- panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button class=accent id=suite>Creative tools</button><button class=accent id=lab>Model studio</button><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button class=accent id=hubBtn>Production tools</button><button class=accent id=suite>Creative tools</button><button class=accent id=lab>Model studio</button><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
  populateModels($('engine'))
  $('sfx').checked=!!p.foley
- $("suite").onclick=studioShelf;$("lab").onclick=modelStudio;$("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
+ $("hubBtn").onclick=hub;$("suite").onclick=studioShelf;$("lab").onclick=modelStudio;$("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
  let proposal,stamp=0
  const invalidate=()=>{stamp++;proposal=null;$('applyEdit').disabled=true;report('')}
  for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
@@ -255,6 +255,11 @@ async function gpuExport(blob){
   if(blob.size>90*1048576)throw Error('Cloud render limit is 90 MB.')
   if(!confirm('Send this draft to the configured render server for MP4 encoding?'))return
   const media=uid();label.textContent='Uploading…';await putFile('media/'+media,blob)
+  if(confirm('Queue in background? Cancel selects synchronous encoding.')){
+   const {job}=await postJSON('render',{media,background:true})
+   localStorage.studioJobs=JSON.stringify([job,...JSON.parse(localStorage.studioJobs||'[]')].slice(0,32))
+   label.textContent='Queued. Open Production tools → Encoding jobs.';return
+  }
   label.textContent='Encoding…';let result=await api('render',{media})
   download(await result.blob(),p.title+'.mp4');label.textContent='Encoded'
  }catch(e){label.textContent=e.message}finally{if($('gpu'))$('gpu').disabled=false}

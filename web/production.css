@@ -29,3 +29,5 @@
  #box.wide .labGrid{grid-template-columns:1fr}
  #box.wide textarea{font-size:16px}
 }
+
+:root{--brand:#ff5545}button.accent,#quick{background:var(--brand)}

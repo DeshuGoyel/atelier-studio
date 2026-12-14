@@ -1,0 +1,18 @@
+"""Local CPU integration test. Requires fastapi, httpx, FFmpeg and FFprobe."""
+import os,tempfile,pathlib,asyncio,subprocess,httpx,sys
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'gpu'))
+async def check():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.update(ENCODER='libx264',JOB_DIR=tmp,RENDER_SECRET='local-test')
+        from service import app,tasks
+        data=subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=s=320x180:r=24:d=2','-c:v','libvpx','-f','webm','-'])
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://localhost') as client:
+            assert (await client.post('/jobs',content=data)).status_code==401
+            client.headers['authorization']='Bearer local-test'
+            res=await client.post('/jobs',content=data)
+            assert res.status_code==202
+            await asyncio.gather(*tasks)
+            result=await client.get('/jobs/'+res.json()['job'])
+            assert result.status_code==200 and result.content[4:8]==b'ftyp',result.status_code
+            print('Authenticated CPU queue test passed')
+asyncio.run(check())

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production','suite'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','production','suite','production-hub'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -116,4 +116,11 @@ test('repair keeps originals and locks',()=>{
 test('detect small translation between matched sampled frames',()=>{
  const a=Array.from({length:1296},(_,i)=>i*i%251)
  assert.equal(env.estimateMotion(a,[0,...a.slice(0,-1)]).dx,1)
+})
+test('AE and vision title import bounds transforms and rejects invalid values',()=>{
+ const key={X:150,Y:0,Size:100,Opacity:150,Rotation:10}
+ const layer=env.textBridge({keys:[key,key],text:'Title',font:'Georgia'},72)
+ assert.equal(layer.keys[1].frame,71)
+ assert.equal(layer.keys[0].X,100)
+ assert.throws(()=>env.textBridge({keys:[{...key,Size:null}]},72))
 })

@@ -68,3 +68,50 @@ Open Auto edit → Creative tools. All local analysis runs on the current browse
 * Review notes supports JSON exchange between matching cuts. The duration check cannot distinguish different edits of identical length. Workspace label changes the local header. Neither feature changes site permissions. Quality inspector flags media, timing and unresolved feedback. Repair is limited to valid source and unlocked layer ranges.
 * Add a layer for an adjustment with animated opacity. Drag the two handles on Bézier layers. Media layers support oval masks and green suppression, with a 1280px processing limit on keyed textures. Video overlays support a linear speed ramp. Track highlights follows a luminance centroid inside a single shot, not a semantic object. Undo is available.
 * Authenticated same-origin POST /api/v1/recipes/validate accepts {"steps":[{"look":"Amber","seconds":2}]} and the X-Studio header with value 1. Returns validated fields for up to 100 shots. This is a private endpoint, not a third-party token API.
+
+## Production tools preview
+Use Auto edit → Production tools. External integrations are optional and inactive unless provisioned. Keep this deployment private. The generated source archive is served to site viewers.
+
+### Media and AI
+Vision director sends up to 12 JPEG samples (one 384×216 midpoint per scene) and a brief to OpenAI Responses. A configured OPENAI_API_KEY and image-capable VISION_MODEL are required. The proposed permutation, durations and grading are validated before review. Audio, motion between samples and emotional intent are not analyzed by that model. Reference titles sends eight frames from the first ten seconds and estimates a single heading on the selected scene. Only Arial, Georgia and monospace are supported. Use your own title and review the estimated keyframes.
+
+Run web/Atelier.jsx inside After Effects on an opened and licensed composition. Save JSON and import via the bridge. The exporter samples enabled, unparented 2D text layers at 24 fps, approximates font families and scale, and uses initial wording and colour. Alignment, anchors, multiline layout and expressions can differ. Render plugins, footage and nested compositions in the authoring app. The bridge does not parse native projects. The importer bounds transforms and rejects layers beyond the timeline. The exporter has not been run in Adobe software.
+
+### Sharing and developer access
+Recipe exchange is a free, site-wide gallery for authenticated viewers. Use only non-confidential recipe names and settings. Live recipe rooms use a random room code plus site access. Holders can review and replace a recipe for 24 hours. Polling is every four seconds and stale writes fail with HTTP 409. Review before applying locally. This does not synchronize source media, simultaneous timeline edits or comments. Expiry blocks access but does not delete stored records. Keep site access restricted until moderation and retention controls are implemented.
+
+Custom rules run a bounded JSON language. Each scene must match at least one rule. No shell commands, package installation or user JavaScript. To compile from a trusted backend use POST /api/v1/developer/compile with Content-Length, Authorization Bearer and a deployment-specific DEVELOPER_TOKEN of at least 32 random characters. Site-level access checks still apply. Do not distribute the operator token to customers. Example body
+
+    {"version":1,"shots":["still","video"],"rules":[{"when":"all","set":{"look":"Amber"}},{"when":"video","set":{"Push":5}}]}
+
+The returned steps are compatible with Run sequence. Authenticated same-origin UI endpoints use POST, X-Studio set to 1 and JSON. The following are private endpoints.
+
+| Path | Operation |
+| --- | --- |
+| /api/v1/plugins/run | Same compile contract with studio session |
+| /api/v1/exchange | catalog, publish, load, create, read or push via op |
+| /api/v1/brand | Read with {} or save with action, name and color |
+| /api/v1/credits | Current metered subscription allowance |
+| /api/vision | JPEG samples, prompt and optional reference flag |
+| /api/render | Request a background job with media and background true or retrieve with job |
+
+### Billing and encoding
+PLAN_CREDITS is an optional positive integer enabling Stripe subscription checks and one debit per attempted model or encoding request, including personal-key requests. A two-model run uses two attempts. A valid current Stripe customer and price are required. R2 conditional writes reserve credits by subscription period. Job polling is free. No automatic refund on provider failures. Leave this off until failure reconciliation, customer disclosures, verified webhooks, idempotent checkout and live billing tests are complete. Branding is account-level display name and accent colour, not domain provisioning.
+
+Set RENDER_URL to an HTTPS URL ending in /encode and match RENDER_SECRET on both services. After recording WebM, choose cloud encoding and background queue. Return to Encoding jobs to retrieve the MP4. The Python service accepts 32 spool entries, single process, serial encoding, 90 MiB input. A new submission removes entries older than one day. In-flight work does not survive a process restart. Use a restricted volume, GPU-enabled FFmpeg and compatible drivers for NVENC. Browser composition still requires the tab. Test locally with python3 tests/encoding_test.py. This uses CPU H.264 only.
+
+### Benchmark
+Run node scripts/benchmark.mjs source.mp4 new-output.mp4 on material with audio. FFmpeg and FFprobe must be installed. The script analyzes up to 60 seconds using the editor's scene and pause detectors. It removes quiet intervals, applies fixed grade and gain, encodes CPU H.264/AAC and fully decodes the result. It exits nonzero for frame count mismatch or more than 45 ms difference in stream durations. It is not a lip-sync or creative quality test.
+
+On one 37.708 s 720×1280 24 fps uploaded marketing clip the three local runs produced 725 frames, six retained ranges and a 30.167 s video. Audio length was 30.208 s. Times are in seconds.
+
+| Run | Analysis | Through encode | Through decode check |
+|---|---:|---:|---:|
+| 1 | 3.829 | 12.810 | 14.137 |
+| 2 | 1.867 | 10.014 | 12.254 |
+| 3 | 2.366 | 8.782 | 10.019 |
+
+The input and output videos are excluded from source control. No network time, model calls, manual review or cloud rendering are included. Repeat on representative footage before making a one-minute promise.
+
+### Defensive review and release blockers
+The regression suite covers strict recipe fields, invalid and duplicate vision orders, cross-user job and project isolation, branding isolation, stale revision rejection, credential routing, API token rejection and concurrent credit use. Provider responses and storage conditions are simulated in these tests. It does not establish production security. Before opening access, add per-tenant quotas, retention and revoke controls, isolate the source archive, authenticate service ingress, sandbox media decoding, test backup recovery, rotate operator credentials, and commission an independent review. No public access change is part of this release.
