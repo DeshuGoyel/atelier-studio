@@ -123,15 +123,15 @@ function textBridge(input,n){
  return {kind:'text',m:null,id:uid(),text:String(input.text||'Title').slice(0,150),color:/^#[0-9a-f]{6}$/i.test(input.color)?input.color:'#ffffff',font:['Arial','Georgia','monospace'].includes(input.font)?input.font:'Arial',keys:[...keys.values()].sort((a,b)=>a.frame-b.frame),ease:'Linear'}
 }
 function visionPanel(reference){
- panel(reference?'Reference titles':'Vision director','<p class=tip>'+(reference?'Send 8 small reference frames to OpenAI to estimate text placement, colour and motion on the selected scene. Three font families are available.':'Send one small image per shot plus your brief to OpenAI to order and trim up to 12 shots. Sound is not sent. Independent layers keep their positions.')+' Provider charges may apply.</p>'+(reference?'<input id=typeFile type=file accept="video/*"><input id=ownTitle placeholder="Your title">':'<textarea id=visualBrief placeholder="Describe the story"></textarea>')+'<button class=accent id=seeFrames>Send samples & plan</button><button disabled id=useVision>Apply</button>')
+ panel(reference?'Reference titles':'Vision director','<p class=tip>'+(reference?'Send 8 small reference frames to OpenAI to estimate text placement, colour and motion on the selected scene. Three font families are available.':'Send a three-frame strip for each video, one image per still and your brief to OpenAI. Up to 12 shots. No audio. Independent layers keep their positions.')+' Provider charges may apply.</p>'+(reference?'<input id=typeFile type=file accept="video/*"><input id=ownTitle placeholder="Your title">':'<select id=storyArc aria-label="Story arc"><option>Hook, development, payoff</option><option>Problem, solution, proof</option><option>Establishing shot, details, reveal</option><option>Chronological documentary</option></select><textarea id=visualBrief maxlength=800 placeholder="Describe the story"></textarea>')+'<button class=accent id=seeFrames>Send samples & plan</button><button disabled id=useVision>Apply</button>')
  const accept=$('useVision'),scene=selected()
  let draft,rev=0
- for(const input of $('box').querySelectorAll('input,textarea'))input.oninput=()=>{rev++;accept.disabled=true}
+ for(const input of $('box').querySelectorAll('input,textarea,select'))input.oninput=()=>{rev++;accept.disabled=true}
  action('seeFrames',async()=>{
   const stamp=++rev;accept.disabled=true
   if(!(await account()).vision)throw Error('Configure OpenAI vision on the server first.')
   if(!accept.isConnected)return
-  const pictures=[]
+  const pictures=[],arc=reference?null:$('storyArc').value
   const prompt=reference?'Estimate main heading animation.':$('visualBrief').value.trim()
   if(reference){
    const file=$('typeFile').files[0]
@@ -140,38 +140,41 @@ function visionPanel(reference){
   }else{
    if(!prompt||p.clips.length>12)throw Error('Provide a brief and up to 12 scenes.')
    for(const c of p.clips){
+    if(!accept.isConnected||stamp!==rev||!$('box').open)return
     const m=media[c.m]
-    pictures.push(m.video?(await snapshotFrames(m.file,()=>[(c.offset+c.n/2)/24]))[0]:frameJPEG(m.el))
+    report('Preparing shot '+(pictures.length+1)+' / '+p.clips.length)
+    pictures.push(m.video?await storyStrip(m,c):frameJPEG(m.el))
    }
   }
   if(!accept.isConnected||stamp!==rev||!$('box').open)return
   report('Analyzing frames…')
-  const result=await postJSON('vision',{reference,pictures,prompt})
+  const result=await postJSON('vision',{reference,pictures,prompt,arc})
   if(!accept.isConnected||stamp!==rev)return
   if(reference){
    draft={...textBridge({...result,text:$('ownTitle').value},scene.n),start:begin(index),end:begin(index)+scene.n}
    report(draft.font+' · '+draft.color+' · '+draft.keys.length+' motion keys')
   }else{
    const order=result.shots.map(s=>p.clips[s.index])
-   draft=sequencePlan(result.shots.map(({index,...fields})=>fields),order)
-   report(draft.map(c=>media[c.m].name+' · '+(c.n/24).toFixed(2)+'s · '+c.look).join('\n'))
+   draft=sequencePlan(result.shots.map(({index,beat,...fields})=>fields),order)
+   report(draft.map((c,i)=>(result.shots[i].beat||'Shot '+(i+1))+' · '+media[c.m].name+' · '+(c.n/24).toFixed(2)+'s · '+c.look).join('\n'))
   }
   accept.disabled=false
  })
  action('useVision',()=>reference?switchFilm(p.clips,{layers:[...layers(),draft]}):switchFilm(draft))
 }
 function aePanel(){
- panel('After Effects bridge','<p>Open a licensed project in After Effects, select a composition and run the JSX exporter. Import its JSON to add editable 2D text layers starting at the playhead. Effects, plugins, masks and precomps must be rendered separately.</p><a href="/Atelier.jsx" download>Download JSX exporter</a><input type=file id=aeJson accept=".json"><button id=loadAE>Review</button><button disabled id=applyAE>Add titles</button>')
+ panel('After Effects bridge','<p>Open a licensed project in After Effects, select a composition and run the JSX exporter. Import matching footage into the vault first. JSON links text, image and normal-speed video layers by unique filename. Effects, plugins, masks and precomps must be rendered separately.</p><a href="/Atelier.jsx" download>Download JSX exporter</a><input type=file id=aeJson accept=".json"><button id=loadAE>Review</button><button disabled id=applyAE>Add layers</button>')
  let draft
  $('aeJson').onchange=()=>{$('applyAE').disabled=true}
  action('loadAE',async()=>{
   const file=$('aeJson').files[0]
   if(!file||file.size>4000000)throw Error('Choose bridge JSON up to 4 MB.')
-  const value=JSON.parse(await file.text())
-  if(value.format!=='atelier-ae-1'||!Array.isArray(value.layers)||!value.layers.length||value.layers.length>100)throw Error('Expected 1–100 exported text layers.')
+  $('applyAE').disabled=true
+  const value=JSON.parse((await file.text()).replace(/^\uFEFF/,''))
+  if(value.format!=='atelier-ae-1'||!Array.isArray(value.layers)||!value.layers.length||value.layers.length>100)throw Error('Expected 1–100 exported layers.')
   draft=value.layers.map(l=>{
    if(!Number.isInteger(l.start)||!Number.isInteger(l.end)||l.start<0||l.start>=l.end||t+l.end>duration())throw Error('Move playhead earlier or extend the film.')
-   return {...textBridge(l,l.end-l.start),start:t+l.start,end:t+l.end}
+   return {...linkedLayer(l,media),start:t+l.start,end:t+l.end}
   })
   report(draft.map(l=>l.text+' · '+l.keys.length+' keys').join('\n'));$('applyAE').disabled=false
  })
@@ -188,4 +191,28 @@ function pluginPanel(){
   if(input.isConnected)runSequence(result.steps)
  })
  action('rulesDownload',()=>download(new Blob([JSON.stringify(JSON.parse(input.value),null,2)],{type:'application/json'}),'atelier-rules.json'))
+}
+
+async function storyStrip(m,c){
+ const images=await snapshotFrames(m.file,()=>[.12,.5,.88].map(x=>(c.offset+c.n*x)/24))
+ const plate=document.createElement('canvas')
+ plate.width=864;plate.height=162
+ const g=plate.getContext('2d')
+ for(const [i,url] of images.entries()){
+  const image=new Image()
+  image.src=url;await image.decode()
+  g.drawImage(image,i*288,0,288,162)
+ }
+ return plate.toDataURL('image/jpeg',.7)
+}
+
+function linkedLayer(row,vault){
+ const layer=textBridge(row,row.end-row.start)
+ if(row.kind===undefined||row.kind==='text')return layer
+ if(!['image','video'].includes(row.kind))throw Error('Unsupported template layer.')
+ const match=vault.flatMap((m,i)=>i>=6&&!m.audio&&!!m.video===(row.kind==='video')&&m.name===row.text?[i]:[])
+ if(match.length!==1)throw Error('Import exactly one matching asset: '+String(row.text).slice(0,160))
+ const m=match[0],sourceIn=row.kind==='video'?row.sourceIn:0
+ if(!Number.isSafeInteger(sourceIn)||sourceIn<0||row.kind==='video'&&sourceIn+row.end-row.start>Math.floor(vault[m].el.duration*24))throw Error('Footage is shorter than the exported layer.')
+ return {...layer,kind:row.kind,m,sourceIn}
 }

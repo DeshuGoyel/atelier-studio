@@ -1,0 +1,9 @@
+#mediaTools,#studioActions{display:grid;gap:6px;margin:9px 0;grid-template-columns:minmax(0,1fr) auto}
+#studioActions{grid-template-columns:1fr 1fr}
+#studioActions button,#mediaTools>*{font-size:12px;min-height:36px;padding:6px}
+#studioActions #director{margin:0}
+#assets .asset[hidden]{display:none}
+#assets .asset{content-visibility:auto;contain-intrinsic-size:auto 90px}
+#shapeView{display:block;margin:12px auto;max-width:100%;border-radius:8px;background:#101114}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #8fead3;outline-offset:2px}
+@media(max-width:760px){#studioActions button,#mediaTools>*{min-height:44px}#mediaQuery{font-size:16px}#assets{max-height:240px;overflow:auto}}

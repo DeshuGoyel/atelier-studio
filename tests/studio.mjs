@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production','suite','production-hub','team'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','production','suite','production-hub','matte','team'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -143,4 +143,25 @@ test('merged trim preserves local media and checks length and locks',()=>{
  assert.equal(merge(24)[0].source,undefined)
  assert.throws(()=>merge(25))
  assert.throws(()=>merge(1,[{end:30,lock:true}]))
+})
+
+test('matte vertices interpolate and hold endpoints',()=>{
+ const keys=[{frame:1,points:[[0,0],[1,0],[1,1]]},{frame:5,points:[[1,1],[1,0],[1,1]]}]
+ assert.equal(env.matteAt(keys,3)[0][0],.5)
+ assert.equal(env.matteAt(keys,0)[0][0],0)
+ assert.equal(env.matteAt(keys,6)[0][0],1)
+})
+test('patch tracker follows moving textured point and holds flat field',()=>{
+ const make=x=>({lum:Array.from({length:1296},(_,i)=>i===x+48*10?255:0)})
+ const path=env.patchPath([make(12),make(14),make(15)],12,10)
+ assert.equal(path[2][0],15)
+ assert.equal(env.patchPath([make(40),make(40)],12,10)[1][0],12)
+})
+test('bridge relinks unique video assets and rejects short or ambiguous sources',()=>{
+ const row={start:0,end:24,sourceIn:12,kind:'video',text:'cut.mov',keys:[{X:50,Y:50,Size:100,Opacity:100,Rotation:0}]}
+ const asset={name:'cut.mov',video:true,el:{duration:2}}
+ const vault=[...Array(6).fill({}),asset]
+ assert.equal(env.linkedLayer(row,vault).m,6)
+ assert.throws(()=>env.linkedLayer({...row,end:48},vault))
+ assert.throws(()=>env.linkedLayer(row,[...vault,asset]))
 })

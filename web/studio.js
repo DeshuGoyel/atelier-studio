@@ -105,7 +105,7 @@ let i=media.push(m)-1,b=document.createElement('button');b.className='asset';b.t
 let thumb=document.createElement('canvas');thumb.width=320;thumb.height=194
 if(!m.audio){m.w=m.el.videoWidth||m.el.width;m.h=m.el.videoHeight||m.el.height
 let z=Math.max(320/m.w,194/m.h);thumb.getContext('2d').drawImage(m.el,(320-m.w*z)/2,(194-m.h*z)/2,m.w*z,m.h*z);m.thumb=thumb;b.append(thumb)}else b.innerHTML='<div class=sound>♫</div>'
-let label=document.createElement('span');label.textContent=m.name;b.append(label);b.onclick=()=>append(i);$('assets').append(b);$('count').textContent='('+media.length+')'
+let label=document.createElement('span');label.textContent=m.name;b.append(label);b.onclick=()=>append(i);b.dataset.kind=m.audio?'audio':m.video?'video':'image';b.dataset.label=m.name.toLowerCase();$('assets').append(b);queueMediaFilter()
 }
 async function load(file){
 let video=file.type.startsWith('video'),audio=file.type.startsWith('audio'),el=video||audio?document.createElement(video?'video':'audio'):new Image()

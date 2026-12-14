@@ -1,5 +1,5 @@
 """Run as an authenticated single-job container behind a size-limited HTTPS ingress."""
-import os,subprocess,tempfile,secrets,asyncio,pathlib
+import os,subprocess,tempfile,secrets,asyncio,pathlib,shutil,uuid,time,json
 from fastapi import FastAPI,Request,HTTPException,Response
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 lock=asyncio.Lock()
@@ -27,7 +27,6 @@ async def render(request:Request):
             return Response(b.read_bytes(),media_type='video/mp4')
 
 # Single-process spool. Mount a private writable volume for completed jobs.
-import uuid,time,shutil
 from fastapi.responses import FileResponse
 spool=pathlib.Path(os.getenv('JOB_DIR','/tmp/atelier-jobs'))
 tasks=set()
@@ -38,31 +37,33 @@ def authorized(request):
 async def process_job(folder):
     async with lock:
         try:
+            (folder/'work.mp4').unlink(missing_ok=True)
             await asyncio.to_thread(encode,folder/'input.webm',folder/'work.mp4')
             (folder/'work.mp4').rename(folder/'done.mp4')
         except Exception:
             (folder/'failed').touch()
         finally:
-            (folder/'input.webm').unlink(missing_ok=True)
+            if (folder/'failed').exists() or (folder/'done.mp4').exists():
+                (folder/'input.webm').unlink(missing_ok=True)
+                (folder/'work.mp4').unlink(missing_ok=True)
 @app.post('/jobs',status_code=202)
 async def enqueue(request:Request):
     authorized(request)
     spool.mkdir(mode=0o700,parents=True,exist_ok=True)
     for item in spool.iterdir():
-        if item.is_dir() and time.time()-item.stat().st_mtime>86400:shutil.rmtree(item,ignore_errors=True)
+        if job_directory(item) and time.time()-item.stat().st_mtime>86400 and not (item/'input.webm').exists():shutil.rmtree(item,ignore_errors=True)
     if len(list(spool.iterdir()))>=32:raise HTTPException(429)
     job=str(uuid.uuid4())
     folder=spool/job
     folder.mkdir(mode=0o700)
     try:
-        with (folder/'input.webm').open('wb') as f:
+        with (folder/'upload.part').open('wb') as f:
             async for chunk in request.stream():
                 if f.tell()+len(chunk)>90*1048576:raise HTTPException(413)
                 f.write(chunk)
             if not f.tell():raise HTTPException(400)
-        task=asyncio.create_task(process_job(folder))
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        (folder/'upload.part').rename(folder/'input.webm')
+        schedule(folder)
         return {'job':job}
     except BaseException:
         shutil.rmtree(folder,ignore_errors=True)
@@ -75,3 +76,41 @@ async def fetch_job(job:uuid.UUID,request:Request):
     if (folder/'failed').exists():raise HTTPException(422)
     if not (folder/'done.mp4').exists():return Response(status_code=202)
     return FileResponse(folder/'done.mp4',media_type='video/mp4',headers={'Cache-Control':'no-store'})
+
+def job_directory(folder):
+    try:
+        return not folder.is_symlink() and folder.is_dir() and str(uuid.UUID(folder.name))==folder.name
+    except ValueError:
+        return False
+
+def schedule(folder):
+    task=asyncio.create_task(process_job(folder))
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+@app.on_event("startup")
+async def restore_queue():
+    spool.mkdir(mode=0o700,parents=True,exist_ok=True)
+    for folder in spool.iterdir():
+        if not job_directory(folder):continue
+        if (folder/'done.mp4').exists() or (folder/'failed').exists():
+            (folder/'input.webm').unlink(missing_ok=True)
+        elif (folder/'input.webm').is_file():
+            schedule(folder)
+        elif (folder/'upload.part').exists():
+            (folder/'upload.part').unlink()
+            (folder/'failed').touch()
+
+@app.get('/ready')
+async def ready(request:Request):
+    authorized(request)
+    codec=os.getenv('ENCODER','h264_nvenc')
+    if codec not in ('libx264','h264_nvenc'):raise HTTPException(503)
+    try:
+        await asyncio.to_thread(subprocess.run,[
+            'ffmpeg','-nostdin','-loglevel','error','-f','lavfi','-i','color=size=256x256',
+            '-frames:v','1','-c:v',codec,'-f','null','-'
+        ],check=True,timeout=10)
+    except (OSError,subprocess.SubprocessError):
+        raise HTTPException(503,'Encoder unavailable')
+    return {'encoder':codec,'jobs':len(tasks)}

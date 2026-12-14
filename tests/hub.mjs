@@ -104,3 +104,31 @@ test('team timeline rejects stale updates, malformed fields and unauthorized clo
  assert.equal((await post(path,{op:'close',room,rev:2})).status,200)
  assert.equal((await guest({op:'read'})).status,410)
 })
+
+test('checkout retries reuse a key and incorrect plans cannot be linked',async()=>{
+ const old=global.fetch,keys=[],env={STRIPE_SECRET:'mock',STRIPE_PRICE:'expected'}
+ const user='checkout-test',id=createHash('sha256').update(user).digest('hex')
+ try{
+  global.fetch=async(url,opts)=>{
+   if(url.endsWith('/checkout/sessions')){
+    keys.push(opts.headers['Idempotency-Key'])
+    return Response.json({url:'https://example.org/checkout'})
+   }
+   if(url.includes('checkout/sessions/'))return Response.json({mode:'subscription',created:123,customer:'cus_a',subscription:'sub_a',client_reference_id:id,status:'complete'})
+   return Response.json({customer:'cus_a',status:'active',items:{data:[{price:{id:'unexpected'}}]}})
+  }
+  await Promise.all([1,2].map(()=>post('billing',{action:'subscribe'},env,user)))
+  assert.equal(keys.length,2);assert.ok(keys[0]);assert.equal(keys[0],keys[1])
+  assert.equal((await post('billing',{session:'cs_test'},env,user)).status,400)
+  assert.equal(files.has(id+'/billing'),false)
+ }finally{global.fetch=old}
+})
+test('chronological arc keeps order and retains beat labels',async()=>{
+ const old=global.fetch
+ try{
+  const shots=[{index:1,beat:'Resolution',seconds:3},{index:0,beat:'Hook',seconds:2}]
+  global.fetch=async()=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({shots})}]}]})
+  const res=await post('vision',{arc:'Chronological documentary',prompt:'test',pictures:Array(2).fill('data:image/jpeg;base64,YQ==')},{OPENAI_API_KEY:'mock'})
+  assert.equal((await res.json()).shots[0].beat,'Hook')
+ }finally{global.fetch=old}
+})
