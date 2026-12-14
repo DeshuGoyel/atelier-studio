@@ -120,6 +120,15 @@ async function handle(req,env){
   if(!r.ok)return reply({error:'Render failed'},502)
   return new Response(r.body,{headers:{'content-type':'video/mp4','cache-control':'no-store'}})
  }
+ if(path==='/api/direct'&&Object.hasOwn(data,'personal')){
+  const {provider,model,token}=data.personal||{}
+  const aliases={openai:'OPENAI',anthropic:'ANTHROPIC',gemini:'GEMINI',router:'OPENROUTER'}
+  if(!Object.hasOwn(aliases,provider)||typeof model!=='string'||!/^[a-zA-Z0-9_.:/@+-]{1,160}$/.test(model)||typeof token!=='string'||!/^[!-~]{8,512}$/.test(token))return invalid()
+  const base=aliases[provider]
+  env={[base+'_API_KEY']:token,[base+'_MODELS']:model}
+  data.planner=provider+':'+model
+  ai=true
+ }
  if(!['/api/direct','/api/broll'].includes(path)||(path==='/api/broll'?!env.OPENAI_API_KEY:!ai))return disabled()
  if(typeof data.prompt!=='string'||!data.prompt.trim()||data.prompt.length>1600)return invalid()
  const img=path.endsWith('broll')
@@ -179,7 +188,7 @@ async function studioRPC(req,env){
 function planners(env){
  const options=[]
  function add(key,label,url,models,secret){
-  if(!secret||!url?.startsWith('https://'))return
+  if(!secret||(!url?.startsWith('https://')&&key!=='ollama'))return
   for(const model of (models||'').split(',').map(x=>x.trim()).filter(Boolean)){
    if(!/^[a-zA-Z0-9_.:/@+-]{1,160}$/.test(model))continue
    const id=key+':'+model
@@ -191,6 +200,7 @@ function planners(env){
  add('gemini','Gemini','https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',env.GEMINI_MODELS,env.GEMINI_API_KEY)
  add('router','OpenRouter','https://openrouter.ai/api/v1/chat/completions',env.OPENROUTER_MODELS,env.OPENROUTER_API_KEY)
  add('custom','Custom',env.LLM_CHAT_URL,env.LLM_MODELS,env.LLM_API_KEY)
+ if(env.LOCAL_DEV===true)add('ollama','Ollama','http://127.0.0.1:11434/v1/chat/completions',env.OLLAMA_MODELS,'ollama')
  return options
 }
 async function runPlanner(env,data,body){

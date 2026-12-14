@@ -104,3 +104,21 @@ test('model selection, credential isolation, invalid route and unsafe recipe rej
  assert.equal(calls.length,6)
  }finally{global.fetch=old}
 })
+test('personal keys follow a fixed provider and cannot override endpoint or persist',async()=>{
+ const send=(payload,config={})=>app.fetch(new Request(host+'/api/direct',{method:'POST',headers:{origin:host,'x-studio':'1','oai-authenticated-user-id':'abc'},body:JSON.stringify({prompt:'fast',...payload})}),config)
+ const old=global.fetch,seen=[]
+ try{
+ global.fetch=async(url,o)=>{seen.push([url,o.headers.Authorization,o.redirect]);assert.ok(!o.body.includes('test-only-token'));return Response.json({choices:[{message:{content:'{"seconds":2}'}}]})}
+ const personal={provider:'gemini',token:'test-only-token',model:'test',url:'https://other.example'}
+ assert.equal((await send({personal:{...personal,provider:'custom'}})).status,400)
+ const r=await send({personal})
+ assert.equal(r.status,200)
+ assert.ok(!(await r.text()).includes(personal.token))
+ assert.deepEqual(seen,[['https://generativelanguage.googleapis.com/v1beta/openai/chat/completions','Bearer test-only-token','error']])
+ assert.equal((await send({})).status,503)
+ const local={OLLAMA_MODELS:'sample'}
+ assert.equal((await send({planner:'ollama:sample'},local)).status,503)
+ assert.equal((await send({planner:'ollama:sample'},{...local,LOCAL_DEV:true})).status,200)
+ assert.equal(seen[1][0],'http://127.0.0.1:11434/v1/chat/completions')
+ }finally{global.fetch=old}
+})

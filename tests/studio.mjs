@@ -45,3 +45,24 @@ test('portable model prompt omits filenames and captions',()=>{
  assert.ok(!prompt.includes('private')&&!prompt.includes('a.mp4'))
  assert.match(prompt,/"seconds":2/)
 })
+test('automatic routing, budget and explicit dual calls',()=>{
+ const a={rate:2},b={rate:.1}
+ assert.equal(env.pickRoute('auto','fast',2,a,b)[0],a)
+ assert.equal(env.pickRoute('auto','story',2,a,b)[0],b)
+ assert.equal(env.pickRoute('budget','',2,a,b)[0],b)
+ assert.throws(()=>env.pickRoute('budget','',2,a,{}))
+ for(const mode of ['team','compare'])assert.equal(env.pickRoute(mode,'',2,a,b).length,2)
+})
+test('team preserves timing, grade wins and inputs unchanged',()=>{
+ const a=[{seconds:2,look:'Amber',Push:6}]
+ const merged=env.combineRoles(a,[{seconds:5,look:'Noir',Push:12}])
+ assert.equal(merged[0].seconds,2)
+ assert.equal(merged[0].look,'Noir')
+ assert.equal(merged[0].Push,6)
+ assert.equal(a[0].look,'Amber')
+})
+test('local compare produces two reviewable timelines',()=>{
+ const shots=[{seconds:4},{seconds:2}]
+ const run=style=>env.sequencePlan(env.ruleDraft('warm reel',shots,style))
+ assert.notEqual(run('soft')[0].n,run('pulse')[0].n)
+})

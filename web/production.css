@@ -14,3 +14,8 @@
 #box #results a{display:block;overflow-wrap:anywhere;margin:6px 0}
 #box textarea{font:15px/1.5 system-ui}
 @media(max-width:1120px){header{padding:8px;gap:5px;flex-wrap:wrap;height:auto}#saved{display:none}}
+.labGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:12px;margin:12px 0}
+.labGrid fieldset,.labGrid section{min-width:0;border:1px solid #47474e;border-radius:9px;padding:12px}
+.labGrid pre{max-height:170px;overflow:auto;font-size:11px;white-space:pre-wrap}
+#box .labGrid input,#box .labGrid select{width:100%;box-sizing:border-box;margin:5px 0}
+#routeInfo{color:#ffd29c;font-size:12px}

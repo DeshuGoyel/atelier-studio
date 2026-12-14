@@ -50,3 +50,11 @@ Use Auto edit or Run sequence to choose a configured planner. Each server-side M
 For the last route configure LLM_CHAT_URL as a full HTTPS Chat Completions endpoint. Choose models supporting system and user messages, max_tokens and JSON text output. Availability and cost depend on provider access. Store credentials in hosting secrets only. Image and video providers are independent.
 
 Without API credentials open Auto edit → Run sequence → Prepare prompt for any LLM. Review the prompt before sharing, paste the returned JSON array into the recipe field, then review and apply. Arrays shorter than the timeline repeat by design. Keep each request to 100 shots or fewer.
+
+### Model studio
+Open Auto edit → Model studio. A and B default to offline rules so the first run is free. Choose two configured routes or enter a personal key per slot. Personal keys travel through the application server to fixed provider endpoints and are cleared from the fields on submission. Do not use keys on an untrusted deployment. The editor never saves keys to the project. The workspace subscription gate still applies.
+
+* Auto chooses B for longer briefs, narrative keywords or more than 12 shots. It uses A otherwise. This is a heuristic, not a quality measurement.
+* Cost optimizer chooses the lower manually entered blended USD rate per million tokens. Estimated tokens per call are 250 + brief characters / 3 + 65 per shot. No spend cap is enforced. Local rules cost zero.
+* Team asks A for timing and B for grading. B overrides only supplied colour and overlay fields. Compare retains both drafts. Both modes may issue two paid requests. Review the effective clip durations before applying. Video footage stays in the editor.
+* Local Ollama requires a running loopback Ollama server with an installed chat model. From the source directory run npm run build then OLLAMA_MODELS=your-installed-model npm start (PowerShell uses $env:OLLAMA_MODELS="your-installed-model" before npm start). Open http://127.0.0.1:4173 and select the Ollama route. Use comma-separated names for multiple models. The local server is for single-user development only.

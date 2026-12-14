@@ -122,10 +122,10 @@ function action(id,fn){
  let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
 }
 $('quick').onclick=()=>{
- panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button class=accent id=lab>Model studio</button><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
  populateModels($('engine'))
  $('sfx').checked=!!p.foley
- $("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
+ $("lab").onclick=modelStudio;$("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
  let proposal,stamp=0
  const invalidate=()=>{stamp++;proposal=null;$('applyEdit').disabled=true;report('')}
  for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
@@ -544,4 +544,96 @@ async function populateModels(select,button){
 function portableBrief(brief,clips){
  const shots=clips.map(c=>({type:media[c.m].video?'video':'still',seconds:c.n/24}))
  return 'Plan a video edit. Return only a JSON array of exactly '+shots.length+' nonempty objects, one per input shot in order. Allowed fields: seconds (0.25–60), Push (0–50), look (Original, Amber, Noir, Frost), transition (Cut, Fade, Flash, Slide), motion (Still, Fade, Rise), Exposure (20–180), Saturation (0–200). No explanations.\n'+JSON.stringify({brief,shots})
+}
+
+function pickRoute(mode,brief,n,a,b){
+ if(mode==='compare'||mode==='team')return [a,b]
+ if(mode==='budget'){
+  if(![a,b].every(x=>Number.isFinite(x.rate)&&x.rate>=0))throw Error('Enter both blended prices.')
+  return [a.rate<=b.rate?a:b]
+ }
+ if(mode==='auto')return [n>12||brief.length>140||/scene.by.scene|narrative|story|multiple|montage|contrast|chapter|kahani/i.test(brief)?b:a]
+ return [a]
+}
+function combineRoles(cut,grade){
+ if(cut.length!==grade.length)throw Error('Scene counts differ.')
+ return cut.map((step,i)=>{
+  const result={...step}
+  for(const field of ['Exposure','Contrast','Saturation','Warmth','look','overlay'])
+   if(Object.hasOwn(grade[i],field))result[field]=grade[i][field]
+  return result
+ })
+}
+function ruleDraft(brief,shots,style){
+ const edits=interpret(brief)
+ return shots.map((s,i)=>({
+  look:style==='pulse'?'Frost':'Amber',Push:style==='pulse'?12:5,
+  transition:style==='pulse'?'Cut':'Fade',...edits,seconds:clamp(edits.seconds??(style==='pulse'?(i%3===0?1.25:2):Math.min(s.seconds,4)),.25,60)
+ }))
+}
+function modelStudio(){
+ const slot=k=>'<fieldset><legend>'+k+(k==='A'?' · quick / timing':' · complex / grade')+'</legend><select aria-label="Route '+k+'" id="route'+k+'"><option value="soft">Local rules · Film</option><option value="pulse">Local rules · Pulse</option><option value="personal">My API key</option></select><div hidden id="own'+k+'"><select aria-label="Provider '+k+'" id="provider'+k+'"><option value="openai">OpenAI</option><option value="anthropic">Claude</option><option value="gemini">Gemini</option><option value="router">OpenRouter</option></select><input id="model'+k+'" placeholder="Exact model ID"><input type=password autocomplete=off id="key'+k+'" placeholder="One-run API key"></div><label>USD / 1M tokens · blended<input id="rate'+k+'" type=number min=0 step=any placeholder="Enter rate"></label></fieldset>'
+ panel('Model studio','<textarea id=labBrief rows=2 placeholder="Describe your edit">Warm reel</textarea><select id=labMode aria-label="Planning mode"><option value=auto>Auto · quick or complex</option><option value=single>Only A</option><option value=budget>Cost optimizer · lowest rate</option><option value=team>Team · A timing + B grade</option><option value=compare>Compare both drafts</option></select><div class=labGrid>'+slot('A')+slot('B')+'</div><p class=tip>Local rules work offline. Ollama appears on configured local installs. Remote calls send brief, scene types and lengths. Personal keys pass through the studio server to the selected provider for one run. Charges may apply.</p><p id=routeInfo></p><button class=accent id=labRun>Build drafts</button><div class=labGrid id=labResults></div>')
+ const root=$('labResults'),brief=$('labBrief'),mode=$('labMode'),keys=['A','B']
+ const shots=p.clips.map(c=>({type:media[c.m].video?'video':'still',seconds:c.n/24}))
+ $('routeB').value='pulse'
+ for(const k of keys){
+  const input=$('key'+k),wipe=()=>{input.value=''}
+  $('provider'+k).onchange=wipe
+  $('route'+k).onchange=wipe
+  $('box').addEventListener('close',wipe,{once:true})
+ }
+ account().then(a=>{
+  if(!root.isConnected)return
+  for(const k of keys)for(const r of a.planners||[])$('route'+k).add(new Option(r.label,r.id))
+ }).catch(()=>{})
+ let rev=0
+ function chosen(){
+  const slots=keys.map(k=>{
+   const id=$('route'+k).value,price=$('rate'+k),local=['soft','pulse'].includes(id)
+   $('own'+k).hidden=id!=='personal'
+   price.disabled=local
+   return {k,id,local,rate:local?0:price.value===''?NaN:Number(price.value)}
+  })
+  return pickRoute(mode.value,brief.value,shots.length,...slots)
+ }
+ function update(){
+  rev++;root.replaceChildren();report('')
+  try{
+   const selection=chosen()
+   $('routeInfo').textContent=selection.map(x=>x.k+' · '+(x.id==='personal'?$('provider'+x.k).selectedOptions[0].textContent+' / '+$('model'+x.k).value:$('route'+x.k).selectedOptions[0].textContent)+(x.local?' · $0':Number.isFinite(x.rate)?' · ~$'+((250+brief.value.length/3+shots.length*65)*x.rate/1e6).toFixed(6):' · price unknown')).join('  +  ')+' · '+selection.filter(x=>!x.local).length+' model calls. Estimates only.'
+  }catch(e){$('routeInfo').textContent=e.message}
+ }
+ for(const field of $('box').querySelectorAll('input,select,textarea'))field.oninput=update
+ update()
+ action('labRun',async()=>{
+  update()
+  const stamp=rev,selection=chosen(),prompt=brief.value.trim(),team=mode.value==='team'
+  if(!prompt||prompt.length>1450||!shots.length||shots.length>100)throw Error('Use 1–100 shots and a brief of 1–1450 characters.')
+  for(const s of selection)if(s.id==='personal'){
+   const k=s.k
+   s.personal={provider:$('provider'+k).value,model:$('model'+k).value.trim(),token:$('key'+k).value.trim()}
+   if(!/^[a-zA-Z0-9_.:/@+-]{1,160}$/.test(s.personal.model)||!/^[!-~]{8,512}$/.test(s.personal.token))throw Error('Check model and API key for '+k)
+  }
+  for(const k of keys)$('key'+k).value=''
+  report('Planning…')
+  const results=await Promise.allSettled(selection.map(async s=>{
+   if(s.local)return ruleDraft(prompt,shots,s.id)
+   const role=team?(s.k==='A'?' Focus on pacing, transitions and camera motion.':' Focus on colour, exposure and overlays. Use a look per shot.'):''
+   const result=await (await api('direct',{prompt:prompt+role,shots,planner:s.id,personal:s.personal})).json()
+   return JSON.parse(result.recipe)
+  }))
+  if(!root.isConnected||stamp!==rev)return
+  function show(label,steps){
+   const clips=sequencePlan(steps),card=document.createElement('section'),title=document.createElement('strong'),details=document.createElement('pre'),use=document.createElement('button')
+   title.textContent=label+' · '+(clips.reduce((n,c)=>n+c.n,0)/24).toFixed(2)+'s'
+   details.textContent=clips.map((c,i)=>(i+1)+' · '+(c.n/24).toFixed(2)+'s · '+c.look+' · '+c.transition+' · push '+c.Push+' · exposure '+c.Exposure+' · saturation '+c.Saturation).join('\n')
+   use.textContent='Review '+label
+   use.onclick=()=>{runSequence(steps);$('reviewSteps').click()}
+   card.append(title,details,use);root.append(card)
+  }
+  report(results.map((r,i)=>r.status==='rejected'?selection[i].k+' · '+r.reason.message:'').filter(Boolean).join('\n'))
+  if(team&&results.every(r=>r.status==='fulfilled'))show('Team',combineRoles(results[0].value,results[1].value))
+  results.forEach((r,i)=>{if(r.status==='fulfilled')show(selection[i].k,r.value)})
+ })
 }
