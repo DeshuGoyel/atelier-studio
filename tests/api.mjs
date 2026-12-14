@@ -30,3 +30,39 @@ test('no checkout for another account',async()=>{
  assert.equal(r.status,400)
  }finally{global.fetch=old}
 })
+test('invalid JSON and nonobject bodies rejected',async()=>{
+ for(const body of ['null','[]','{'])assert.equal((await req('direct','abc',body,'POST')).status,400)
+})
+test('CSS served as style with script restrictions',async()=>{
+ global.assets={'/production.css':'YQ=='}
+ try{
+ const r=await app.fetch(new Request(host+'/production.css'),env)
+ assert.match(r.headers.get('content-type'),/^text\/css/)
+ assert.match(r.headers.get('content-security-policy'),/script-src 'self';/)
+ }finally{delete global.assets}
+})
+const postVideo=extra=>app.fetch(new Request(host+'/api/video',{method:'POST',headers:{origin:host,'x-studio':'1','oai-authenticated-user-id':'abc'},body:'{"prompt":"clouds"}'}),{...env,...extra})
+test('protected features fail closed without membership',async()=>{
+ assert.equal((await postVideo({REQUIRE_SUBSCRIPTION:'1',STRIPE_SECRET:'mock',STRIPE_PRICE:'mock'})).status,403)
+})
+test('video gateway rejects non-media and permits an MP4 response',async()=>{
+ const old=global.fetch,config={VIDEO_URL:'https://video.example',VIDEO_SECRET:'mock'}
+ try{
+ assert.equal((await postVideo({})).status,503)
+ global.fetch=async()=>new Response('html')
+ assert.equal((await postVideo(config)).status,502)
+ global.fetch=async()=>new Response('mock',{headers:{'content-type':'video/mp4','content-length':'4'}})
+ assert.equal(await (await postVideo(config)).text(),'mock')
+ }finally{global.fetch=old}
+})
+test('AI sequence sends only approved shot data',async()=>{
+ const old=global.fetch
+ let payload
+ try{
+ global.fetch=async(url,opts)=>{payload=JSON.parse(JSON.parse(opts.body).input);return Response.json({output:[{content:[{type:'output_text',text:'[{"seconds":2}]'}]}]})}
+ const send=shots=>app.fetch(new Request(host+'/api/direct',{method:'POST',headers:{origin:host,'x-studio':'1','oai-authenticated-user-id':'abc'},body:JSON.stringify({prompt:'slow',shots})}),{OPENAI_API_KEY:'mock'})
+ assert.equal((await send([])).status,400)
+ assert.equal((await send([{type:'still',seconds:3,name:'private'}])).status,200)
+ assert.deepEqual(payload.shots,[{type:'still',seconds:3}])
+ }finally{global.fetch=old}
+})

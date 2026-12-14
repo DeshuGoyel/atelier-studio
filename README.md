@@ -23,3 +23,12 @@ Tests cover basic authorization, storage separation with a test double, disabled
 
 ### Music sync
 Add a soundtrack, then select Auto edit and Align cuts to music accents. Review the proposed lengths before applying. The local detector uses energy rises on the first audio channel, including repeated music loops. It can mistake speech for percussion. It moves internal cuts by at most eight frames each while preserving total duration and source limits. Independent layer positions stay fixed. Use a track up to five minutes and 24 MB.
+
+### Shot workflows
+Auto edit → Run sequence accepts a JSON array or a Markdown fenced JSON array. Example `[{"seconds":1,"Push":8},{"seconds":3,"look":"Amber"}]`. Steps repeat in order. Review and apply as one undoable change. With OPENAI_API_KEY the planner sends the brief, media types and durations for up to 100 scenes. Model output passes the same local validator. It cannot execute shell instructions or interpret arbitrary repository skills.
+
+Match video can repeat ordered grades and lengths for up to 100 completed shot intervals detected in 180 samples over the first minute. The final incomplete interval is omitted. Dust is a projected particle overlay.
+
+### Service boundaries
+VIDEO_URL must be a trusted HTTPS POST endpoint accepting JSON prompt and seconds (4), with bearer VIDEO_SECRET. Return video/mp4 with Content-Length up to 50 MB within 90 seconds. This adapter requires an external video model. RENDER_URL is a separate transcode service.
+REQUIRE_SUBSCRIPTION=1 gates direct, broll, video and render against the current Stripe customer, price and active/trialing state on each request. Leave disabled for private local testing. Checkout return registration still requires the billing screen. Before commercial launch add webhook reconciliation, provider quotas, job retries, abuse monitoring, deletion and recovery checks, and independent review. Never expose the development server as an authenticated deployment.

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-const obj={},env={document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
+const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
 for(let name of ['motion','production'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
@@ -26,4 +26,17 @@ test('music sync respects source trim and silence',()=>{
  const clips=[{m:0,n:24,offset:264},{m:0,n:24,offset:0}]
  assert.equal(env.alignCuts(clips,[.1],1),0)
  assert.equal(env.accents(new Float32Array(500),1000).length,0)
+})
+test('shot order survives median estimation and repeats on longer edits',()=>{
+ const frames=[0,1,4,6].map((time,i)=>({time,lum:[i%2*180],light:100+i*10,contrast:50,sat:45,warm:10}))
+ const stats=env.profile(frames)
+ assert.equal(stats.style.seconds,2)
+ const clips=env.sequencePlan(stats.steps,Array.from({length:4},()=>({m:0,offset:0})))
+ assert.deepEqual(Array.from(clips,c=>c.n),[24,72,48,24])
+ assert.ok(clips[0].Exposure<clips[1].Exposure)
+})
+test('untrusted steps rejected atomically',()=>{
+ const before=JSON.stringify(env.p)
+ assert.throws(()=>env.sequencePlan([{seconds:2},{command:'run'}]))
+ assert.equal(JSON.stringify(env.p),before)
 })

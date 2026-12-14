@@ -17,6 +17,7 @@ function curve(t,[x1,y1,x2,y2]){
  return b((lo+hi)/2,y1,y2)
 }
 function finishFX(c,f,w,h){
+ if(c.fx==='Dust')dust(f,w,h)
  if(c.fx==='Prism'){
   ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=.22;ctx.filter='hue-rotate(130deg)';ctx.drawImage(cv,Math.sin(f*.6)*w*.014,0);ctx.restore()
  }
@@ -81,8 +82,18 @@ function profile(frames){
  const mean=k=>frames.reduce((n,f)=>n+f[k],0)/frames.length
  const bounded=(v,a,b)=>clamp(Math.round(v),a,b)
  let style={Exposure:bounded(mean('light')/1.12,65,140),Contrast:bounded(mean('contrast')*2.1,70,145),Saturation:bounded(mean('sat')*2,35,160),Warmth:bounded(mean('warm')*.72,0,65)}
- if(cuts.length)style.seconds=clamp(+cuts.sort((a,b)=>a-b)[Math.floor(cuts.length/2)].toFixed(2),.5,10)
- return {style,cuts:cuts.length}
+ if(cuts.length)style.seconds=clamp(+[...cuts].sort((a,b)=>a-b)[Math.floor(cuts.length/2)].toFixed(2),.5,10)
+ const steps=[]
+ let start=0
+ for(const span of cuts.slice(0,100)){
+  const end=start+span,part=frames.filter(x=>x.time>=start&&x.time<end)
+  if(part.length){
+   const avg=k=>part.reduce((s,x)=>s+x[k],0)/part.length
+   steps.push({seconds:clamp(span,.5,10),Exposure:bounded(avg('light')/1.12,65,140),Contrast:bounded(avg('contrast')*2.1,70,145),Saturation:bounded(avg('sat')*2,35,160),Warmth:bounded(avg('warm')*.72,0,65)})
+  }
+  start=end
+ }
+ return {style,cuts:cuts.length,steps}
 }
 function interpret(raw){
  let q=raw.toLowerCase(),o={}
@@ -111,9 +122,9 @@ function action(id,fn){
  let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
 }
 $('quick').onclick=()=>{
- panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option><option>AI · send brief only</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option><option>AI · send brief only</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
  $('sfx').checked=!!p.foley
- $("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
+ $("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
  let proposal,stamp=0
  const invalidate=()=>{stamp++;proposal=null;$('applyEdit').disabled=true;report('')}
  for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
@@ -156,16 +167,16 @@ $('quick').onclick=()=>{
  $('applyEdit').onclick=()=>{if(!proposal)return;checkpoint();Object.assign(p,proposal);$('box').close();refresh(index);notice('Edit applied. Use Undo to restore.')}
 }
 function matchVideo(){
- panel('Match video','<p class=tip>Sample the first 60 seconds locally. Approximate brightness, contrast, warmth, saturation and large visual cuts. Camera movement can look like a cut.</p><input id=ref type=file accept="video/*"><label><input type=checkbox id=pace> Apply estimated shot duration</label><div class=line><button id=scan>Analyze</button><button class=accent disabled id=useLook>Apply to film</button></div>')
+ panel('Match video','<p class=tip>Sample the first 60 seconds locally. Approximate brightness, contrast, warmth, saturation and large visual cuts. Camera movement can look like a cut.</p><input id=ref type=file accept="video/*"><label><input id=ordered type=checkbox> Repeat detected shot lengths and grades in order (overrides median)</label><label><input type=checkbox id=pace> Apply median shot duration</label><div class=line><button id=scan>Analyze</button><button class=accent disabled id=useLook>Apply to film</button></div>')
  let stats
  $('ref').onchange=()=>{$('useLook').disabled=true;stats=null}
  action('scan',async()=>{
   let file=$('ref').files[0];if(!file)throw Error('Choose a video.')
-  stats=profile(await videoSamples(file,72,60,(n,total)=>report('Sample '+n+' / '+total)))
+  stats=profile(await videoSamples(file,180,60,(n,total)=>report('Sample '+n+' / '+total)))
   if($('ref')?.files[0]!==file)return
-  report(stats.cuts+' cut candidates · '+JSON.stringify(stats.style));$('useLook').disabled=false
+  report(stats.cuts+' cut candidates · '+JSON.stringify(stats.style)+' · Shot lengths (s) '+stats.steps.map(x=>x.seconds.toFixed(2)).join(', '));$('useLook').disabled=false
  })
- action('useLook',()=>{let q=plan(stats.style,true,$('pace').checked);checkpoint();p.clips=q.clips;$('box').close();refresh()})
+ action('useLook',()=>{let q=$('ordered').checked?{clips:sequencePlan(stats.steps)}:plan(stats.style,true,$('pace').checked);checkpoint();p.clips=q.clips;$('box').close();refresh()})
 }
 async function skillBrowser(){
  panel('Skill library','<p class=tip>Search content-hash groups. Open the original instructions or use a local starting preset. Presets are approximations by category. Third-party code never runs here.</p><input id=findSkill style="width:100%" placeholder="Search caption, motion, grade, repository…"><small id=totals></small><div id=results></div><button id=more>Show more</button>')
@@ -210,7 +221,17 @@ function importPack(){
  })
 }
 function broll(){
- panel('Generate B-roll','<p class=tip>Generate a still with the configured image provider, then add a camera push. Only your prompt is sent. Provider charges can apply.</p><textarea id=bprompt placeholder="Describe an original cutaway"></textarea><button id=createStill>Generate image</button>')
+ panel('Generate B-roll','<p class=tip>Generate a still or request a four-second MP4 from the configured provider. Only your prompt is sent. Provider charges can apply.</p><textarea id=bprompt placeholder="Describe an original cutaway"></textarea><button id=createStill>Generate image</button><button disabled id=createVideo>Video offline</button>')
+ const button=$('createVideo')
+ account().then(a=>{if(a.video){button.disabled=false;button.textContent='Generate video · 4s'}}).catch(()=>{})
+ action('createVideo',async()=>{
+  const response=await api('video',{prompt:$('bprompt').value})
+  const i=await localAsset(new File([await response.blob()],'Generated shot.mp4',{type:'video/mp4'}))
+  report('Video added to media vault.')
+  if(!button.isConnected)return
+  const add=document.createElement('button')
+  add.textContent='Append video';add.onclick=()=>{append(i);$('box').close()};$('box').append(add)
+ })
  action('createStill',async()=>{
   let {image}=await (await api('broll',{prompt:$('bprompt').value})).json()
   const file=new File([Uint8Array.from(atob(image),x=>x.charCodeAt(0))],'Generated cutaway.png',{type:'image/png'})
@@ -412,4 +433,69 @@ async function syncMusic(clips){
  const count=alignCuts(clips,peaks,buffer.duration)
  if(!count)throw Error('No strong accents near these cuts. Try a different pace or soundtrack.')
  return count
+}
+
+// Keep shot chronology separate from summary statistics.
+function sequencePlan(steps,source=p.clips){
+ if(!Array.isArray(steps)||!steps.length||steps.length>100)throw Error('Use 1–100 steps.')
+ const edits=steps.map(s=>validate(JSON.stringify(s)))
+ const clips=structuredClone(source)
+ for(const [i,c] of clips.entries()){
+  const {name,seconds,...fields}=edits[i%edits.length]
+  Object.assign(c,fields)
+  const cap=media[c.m].video?Math.floor(media[c.m].el.duration*24)-c.offset:1440
+  if(seconds!==undefined)c.n=Math.min(cap,Math.round(seconds*24))
+  if(c.n<1)throw Error('No usable frames in scene '+(i+1))
+ }
+ const total=clips.reduce((s,c)=>s+c.n,0)
+ if(layers().some(l=>l.lock&&l.end>total))throw Error('A locked layer extends beyond this edit.')
+ return clips
+}
+function runSequence(){
+ panel('Run a shot sequence','<p class=tip>Each JSON recipe controls one scene. The list repeats across the timeline. Only approved editor fields run locally.</p><textarea id=shotBrief rows=2 placeholder="Start energetic, slow down for the final reveal"></textarea><button id=shotAI disabled>AI planner offline</button><p class=tip>AI uses your brief and each clip’s type and duration. No files or filenames are sent. Provider charges may apply.</p><input id=seqFile type=file accept=".json,.md"><textarea id=steps rows=7></textarea><button id=reviewSteps>Review sequence</button><button id=commitSteps disabled>Apply sequence</button>')
+ const box=$('steps'),ok=$('commitSteps')
+ box.value=JSON.stringify([{seconds:1.5,look:'Amber',Push:12},{seconds:3,look:'Original',Push:3}],null,2)
+ let draft
+ const planner=$('shotAI')
+ account().then(a=>{if(a.ai){planner.disabled=false;planner.textContent='Draft with AI'}}).catch(()=>{})
+ action('shotAI',async()=>{
+  const shots=p.clips.map(c=>({type:media[c.m].video?'video':'still',seconds:c.n/24}))
+  if(shots.length>100)throw Error('Use at most 100 shots.')
+  const prompt=$('shotBrief').value
+  const {recipe}=await (await api('direct',{prompt,shots})).json()
+  if(!box.isConnected)return
+  const edits=JSON.parse(recipe)
+  if(!Array.isArray(edits)||edits.length!==shots.length)throw Error('AI returned the wrong number of shots.')
+  sequencePlan(edits)
+  box.value=JSON.stringify(edits,null,2);box.oninput();$('reviewSteps').click()
+ })
+ box.oninput=()=>{draft=null;ok.disabled=true;report('')}
+ $('seqFile').onchange=async e=>{
+  box.oninput()
+  const file=e.target.files[0]
+  if(!file||file.size>30000)return report('Choose a file under 30 KB.')
+  const raw=await file.text()
+  box.value=raw.match(/```json\s+([\s\S]*?)```/i)?.[1]||raw
+  box.oninput()
+ }
+ action('reviewSteps',()=>{
+  box.oninput()
+  if(box.value.length>30000)throw Error('Sequence too long.')
+  draft=sequencePlan(JSON.parse(box.value))
+  report(draft.map((c,i)=>(i+1)+' · '+c.look+' · '+(c.n/24).toFixed(2)+'s · push '+c.Push).join('\n'))
+  ok.disabled=false
+ })
+ ok.onclick=()=>{if(draft){checkpoint();p.clips=draft;$('box').close();refresh()}}
+}
+function dust(f,w,h){
+ ctx.save()
+ ctx.globalCompositeOperation='screen'
+ for(let i=1;i<=190;i++){
+  const z=1+((i*37+10000-(f%1000)*.1)%100)/10
+  const x=w*(.5+Math.sin(i*7.23+f*.003)*2/z)
+  const y=h*(.5+Math.cos(i*33.15+f*.002)*2/z)
+  ctx.fillStyle='rgba(255,229,179,'+(.72/z)+')'
+  ctx.beginPath();ctx.arc(x,y,w*.005/z,0,Math.PI*2);ctx.fill()
+ }
+ ctx.restore()
 }

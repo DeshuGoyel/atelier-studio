@@ -13,15 +13,15 @@ async function handle(req,env){
  if(!path.startsWith('/api/')){
   const file=path==='/'?'/index.html':path
   if(!Object.hasOwn(assets,file))return new Response('Not found',{status:404})
-  const type={html:'text/html; charset=utf-8',js:'text/javascript',json:'application/json',webp:'image/webp',csv:'text/csv',zip:'application/zip',md:'text/plain; charset=utf-8'}[file.split('.').pop()]||'application/octet-stream'
-  return new Response(Uint8Array.from(atob(assets[file]),x=>x.charCodeAt(0)),{headers:{'content-type':type,'x-content-type-options':'nosniff','cache-control':'private,no-cache','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"}})
+  const type={css:'text/css; charset=utf-8',html:'text/html; charset=utf-8',js:'text/javascript',json:'application/json',webp:'image/webp',csv:'text/csv',zip:'application/zip',md:'text/plain; charset=utf-8'}[file.split('.').pop()]||'application/octet-stream'
+  return new Response(Uint8Array.from(atob(assets[file]),x=>x.charCodeAt(0)),{headers:{'content-type':type,'x-content-type-options':'nosniff','cache-control':'private,no-cache','referrer-policy':'no-referrer','content-security-policy':"default-src 'self'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"}})
  }
  const identity=req.headers.get('oai-authenticated-user-id')
  if(!identity)return reply({error:'Sign in to your private site'},401)
  if(method!=='GET'&&(req.headers.get('origin')!==u.origin||req.headers.get('x-studio')!=='1'))return reply({error:'Origin rejected'},403)
  let id=await digest(identity),prefix=id+'/',store=env.PROJECTS
  let paid=!!(env.STRIPE_SECRET&&env.STRIPE_PRICE),ai=!!env.OPENAI_API_KEY,gpu=!!(env.RENDER_URL&&env.RENDER_SECRET)
- if(path==='/api/me')return reply({email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
+ if(path==='/api/me')return reply({video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
  if(path==='/api/projects'&&method==='GET'){
   if(!store)return disabled()
   const result=await store.list({prefix:prefix+'projects/',include:['customMetadata'],limit:100})
@@ -43,7 +43,39 @@ async function handle(req,env){
   return reply({ok:true})
  }
  if(method!=='POST'||Number(req.headers.get('content-length'))>50000)return invalid()
- const data=await req.json()
+ let data
+ try{
+  const reader=req.body?.getReader()
+  if(!reader)return invalid()
+  const chunks=[]
+  let size=0
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)break
+   size+=value.byteLength
+   if(size>50000){await reader.cancel();return reply({error:'Brief too large'},413)}
+   chunks.push(value)
+  }
+  data=JSON.parse(await new Blob(chunks).text())
+  if(!data||typeof data!=='object'||Array.isArray(data))return invalid()
+ }catch{return invalid()}
+ if(['/api/render','/api/video','/api/direct','/api/broll'].includes(path)&&env.REQUIRE_SUBSCRIPTION==='1'){
+  if(!paid||!store)return disabled()
+  const record=await store.get(prefix+'billing')
+  const denied=()=>reply({error:'Active subscription required'},403)
+  if(!record)return denied()
+  const {customer,sub}=JSON.parse(await record.text())
+  const subscription=await stripe(env,'subscriptions/'+sub)
+  if(!customer||subscription.customer!==customer||!['active','trialing'].includes(subscription.status)||!subscription.items?.data?.some(x=>x.price?.id===env.STRIPE_PRICE))return denied()
+ }
+ if(path==='/api/video'){
+  if(!env.VIDEO_URL?.startsWith('https://')||!env.VIDEO_SECRET)return disabled()
+  if(typeof data.prompt!=='string'||!data.prompt.trim()||data.prompt.length>1200)return invalid()
+  const video=await fetch(env.VIDEO_URL,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.VIDEO_SECRET,'Content-Type':'application/json'},body:JSON.stringify({prompt:data.prompt,seconds:4}),signal:AbortSignal.timeout(90000)})
+  const size=Number(video.headers.get('content-length'))
+  if(!video.ok||video.headers.get('content-type')?.split(';')[0]!=='video/mp4'||!(size>0&&size<=50000000))return reply({error:'Expected MP4 up to 50 MB'},502)
+  return new Response(video.body,{headers:{'content-type':'video/mp4','cache-control':'no-store','x-content-type-options':'nosniff'}})
+ }
  if(path==='/api/billing'){
   if(!paid||!store)return disabled()
   const subKey=prefix+'billing'
@@ -76,6 +108,11 @@ async function handle(req,env){
  if(typeof data.prompt!=='string'||!data.prompt.trim()||data.prompt.length>1600)return invalid()
  const img=path.endsWith('broll')
  let body=img?{model:env.IMAGE_MODEL||'gpt-image-1',prompt:data.prompt,size:'1536x1024',n:1}:{model:env.TEXT_MODEL||'gpt-4.1-mini',store:false,instructions:'Translate the editing request to a single raw JSON object. Use only these optional properties: look Original/Amber/Noir/Frost, transition Fade/Slide/Cut/Flash, motion Rise/Fade/Still, overlay Letterbox/None/Vignette, seconds number 0.25 to 60 per shot, Push number 0 to 50, Exposure Contrast Saturation 20 to 180. Do not include markdown.',input:data.prompt}
+ if(!img&&data.shots!==undefined){
+  if(!Array.isArray(data.shots)||!data.shots.length||data.shots.length>100||data.shots.some(x=>!x||!['video','still'].includes(x.type)||!Number.isFinite(x.seconds)||x.seconds<=0||x.seconds>36000))return invalid()
+  body.instructions=body.instructions.replace('a single raw JSON object','a raw JSON array of exactly '+data.shots.length+' edit objects in order, one per input shot. Vary pace, framing and grade to support the brief')
+  body.input=JSON.stringify({brief:data.prompt,shots:data.shots.map(({type,seconds})=>({type,seconds}))})
+ }
  const res=await fetch('https://api.openai.com/v1/'+(img?'images/generations':'responses'),{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!res.ok)return reply({error:'Model request failed. Check account and model access.'},502)
  const result=await res.json()
