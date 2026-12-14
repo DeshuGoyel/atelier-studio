@@ -21,28 +21,113 @@ function selectHighlights(samples,frames,target,pace){
  return rows
 }
 if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
- panel('ATELIER Director · Highlights',`<p class=tip>Choose one video. The local editor compares exposure and detail across chapters, keeps the original order and trims weaker sections. Cuts may interrupt speech. No upload or API charge.</p>
+ panel('ATELIER Director · Highlights',`<p class=tip>Choose one video. The local editor compares exposure and detail across chapters, keeps the original order and trims weaker sections. Cuts may interrupt speech. Local mode keeps media on this device.</p>
  <select id=sourceHighlight></select><div class=line><label>Output seconds <input id=cutLength type=number min=1 max=120 value=15></label>
  <select id=cutPace><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select></div>
  <label><input id=quietEdges type=checkbox> Prefer quieter cut points (up to 10 minutes)</label>
  <label>Protect dialogue · optional original SRT <input id=cueGuard type=file accept=".srt"></label>
  <p class=tip>Adjust cuts by up to 0.5s. SRT blocks cuts inside cues. Quiet audio alone cannot identify words.</p>
+ <details open><summary>Style & sound</summary>
+ <input id=reelBrief placeholder="Warm, cinematic, slow fade" maxlength=600>
+ <select id=reelModel aria-label="Style planner"><option value=local>Local rules</option><option value=smart>Auto · vision if available, otherwise local</option></select>
+ <label>Reference video · pace and grade override brief <input type=file accept="video/*" id=reelRef></label>
+ <div class=line><select id=reelFx aria-label="Effect"><option>None</option><option>Film</option><option>Prism</option><option>Dust</option></select>
+ <label><input type=checkbox id=reelChime> Sound cues at cuts</label></div></details>
+ <details><summary>Cutaways, captions & template</summary>
+ <label>Silent B-roll from vault · one per alternate shot<select multiple size=3 id=reelRoll></select></label>
+ <label><input id=reelSubs type=checkbox> Add caption layers from protected SRT</label>
+ <label>AE bridge JSON · insert at opening <input type=file id=reelAE accept=".json"></label>
+ <p class=tip>Import linked template assets first. Generate one silent 5s cutaway from your brief. Keep this window open or resume in Kling &amp; Seedance.</p></details>
+ <div class=line><select id=reelProvider aria-label="B-roll model"><option value=kling>Kling 3.0</option><option value=seedance>Seedance 2.0</option></select><button disabled id=reelGenerate>Generate B-roll</button><button disabled id=reelFetch>Check & add</button></div>
+ <p id=reelJob></p><a id=reelLink hidden target=_blank rel="noopener noreferrer">Download result ↗</a>
+ <p id=reelCloud class=tip></p>
  <p>Applying replaces the main track. Independent layers stay at their original times.</p><div class=line><button id=scanSource>Find highlights</button><button disabled class=accent id=acceptHighlights>Apply cut</button></div>`)
  const source=$('sourceHighlight'),accept=$('acceptHighlights')
  media.forEach((m,i)=>{if(m.video&&m.file)source.add(new Option(m.name,i,false,i===selected()?.m))})
  if(!source.options.length){report('Import a video first.');$('scanSource').disabled=true;return}
+ const roll=$('reelRoll'),model=$('reelModel')
+ $('reelChime').checked=!!p.foley
+ function options(){
+  roll.replaceChildren()
+  media.forEach((a,i)=>{if(a.video&&a.file&&i!==+source.value)roll.add(new Option(a.name,i))})
+ }
+ options();source.onchange=options
+ let vision=false,job
+ const generate=$('reelGenerate'),fetchJob=$('reelFetch'),status=$('reelJob'),link=$('reelLink')
+ action('reelGenerate',async()=>{
+  if(job)throw Error('Finish the current generation first.')
+  const brief=$('reelBrief').value.trim()
+  if(!brief)throw Error('Describe your cutaway in the brief first.')
+  const prompt='A single continuous cinematic cutaway, no text or logos. '+brief
+  if(!confirm('Paid 5-second generation via Higgsfield. Send this prompt?\n'+prompt))return
+  const r=await postJSON('higgsfield',{op:'submit',model:$('reelProvider').value,ratio:cv.width>cv.height?'16:9':'9:16',sound:false,prompt})
+  job=r.job
+  try{
+   const key='atelier:hf:recent',ids=JSON.parse(localStorage.getItem(key)||'[]')
+   localStorage.setItem(key,JSON.stringify([job,...ids].slice(0,30)))
+  }catch{}
+  status.textContent='Submitted · '+job
+  fetchJob.disabled=false
+ })
+ action('reelFetch',async()=>{
+  if(!job)return
+  const r=await postJSON('higgsfield',{op:'check',job})
+  status.textContent=r.status
+  if(['failed','nsfw','canceled'].includes(r.status)){job=null;return}
+  if(r.status!=='completed'||!accept.isConnected)return
+  if(!r.canImport){
+   link.href=r.url;link.hidden=false
+   status.textContent='Download and import through the vault. Direct import is disabled for this host.'
+   return
+  }
+  const blob=await (await api('higgsfield',{op:'import',job})).blob()
+  if(!accept.isConnected)return
+  const m=await localAsset(new File([blob],'Cutaway-'+job+'.mp4',{type:'video/mp4'}))
+  job=null
+  roll.add(new Option(media[m].name,m,true,true))
+  rev++;accept.disabled=true
+  status.textContent='Selected in the vault. Run Find highlights to place it.'
+ })
+ account().then(a=>{
+  if(!accept.isConnected)return
+  generate.disabled=!a.higgsfield
+  vision=!!a.vision
+  if(vision)model.add(new Option('OpenAI · vision','frames'))
+  for(const x of a.planners||[])model.add(new Option(x.label,x.id))
+  $('reelCloud').textContent=a.gpu&&a.cloud?'Export → Record draft → GPU for background MP4 encoding.':'Local WebM export available. Cloud encoding offline.'
+ }).catch(()=>{})
  let rev=0,proposal
- for(const el of [source,$('cutLength'),$('cutPace'),$('quietEdges'),$('cueGuard')])el.oninput=()=>{rev++;accept.disabled=true}
+ for(const el of $('box').querySelectorAll('input,select'))el.oninput=()=>{rev++;accept.disabled=true}
  action('scanSource',async()=>{
   const version=++rev,m=+source.value,v=media[m],seconds=v.el.duration,target=Number($('cutLength').value)*24,pace=+$('cutPace').value
   accept.disabled=true
   if(!Number.isFinite(seconds)||target>seconds*24||target<24||target>2880||!Number.isInteger(target))throw Error('Choose 1–120 seconds within your footage.')
   if(layers().some(l=>l.lock&&l.end>target))throw Error('A locked layer extends past the new end.')
+  const live=()=>version===rev&&accept.isConnected&&$('box').open
+  const brief=$('reelBrief').value.trim(),ref=$('reelRef').files[0],ae=$('reelAE').files[0]
+  const subs=$('reelSubs').checked,fx=$('reelFx').value,foley=$('reelChime').checked
+  const assets=Array.from(roll.selectedOptions,x=>({m:+x.value,duration:media[+x.value].el.duration}))
+  let reference,template=[]
   const started=performance.now()
   const guard=$('cueGuard').files[0]
   if(guard?.size>1000000)throw Error('Choose an SRT under 1 MB.')
   const cues=guard?parseSourceSrt(await guard.text()):[]
   if(guard&&!cues.some(c=>c.start<seconds))throw Error('Subtitle times fall outside this video.')
+  if(subs&&!guard)throw Error('Choose a source SRT for captions.')
+  if(ae){
+   if(ae.size>4000000)throw Error('Use a bridge file up to 4 MB.')
+   const data=JSON.parse((await ae.text()).replace(/^\uFEFF/,''))
+   if(data.format!=='atelier-ae-1'||!Array.isArray(data.layers)||!data.layers.length||data.layers.length>100)throw Error('Use an ATELIER AE bridge export.')
+   template=data.layers.map(l=>{
+    if(!Number.isInteger(l.start)||!Number.isInteger(l.end)||l.start<0||l.start>=l.end||l.end>target)throw Error('Template does not fit the requested duration.')
+    return {...linkedLayer(l,media),start:l.start,end:l.end}
+   })
+  }
+  if(ref){
+   report('Sampling reference pace and colour…')
+   reference=profile(await videoSamples(ref,96,30))
+  }
+  if(!live())return
   let pcm
   if($('quietEdges').checked){
    if(seconds>600||v.file.size>200000000)throw Error('Quiet cut analysis supports up to 10 minutes and 200 MB.')
@@ -58,13 +143,20 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
    report('Checking frame '+i+' / '+n)
   })
   if(version!==rev||accept!==$('acceptHighlights'))return
-  let rows=selectHighlights(samples,Math.floor(seconds*24),target,pace)
+  let rows=selectHighlights(samples,Math.floor(seconds*24),target,reference?.style.seconds?Math.round(reference.style.seconds*24):pace)
   if(pcm||guard)rows=protectDialogue(rows,Math.floor(seconds*24),pcm,cues)
-  proposal=rows.map(({offset,n})=>({...clip(m),offset,n,Push:0}))
-  report((guard?'SRT protected · ':'')+(pcm?'Quiet cuts · ':'')+rows.length+' shots · '+target/24+'s · analysed in '+((performance.now()-started)/1000).toFixed(1)+'s\n'+rows.map(r=>(r.offset/24).toFixed(2)+'s → '+((r.offset+r.n)/24).toFixed(2)+'s').join('\n'))
+  const cuts=rows.map(({offset,n})=>({...clip(m),offset,n,Push:0}))
+  const route=reelRoute(model.value,cuts.length,vision)
+  const captions=subs?mapCaptions(cues,cuts,m).map(row=>({...row,id:uid(),kind:'text',m:null,keys:[{...base,Y:82,frame:0}],font:'Arial',color:'#ffffff',ease:'Smooth'})):[]
+  const inserts=cutawayLayers(cuts,assets)
+  const steps=await styleReel(cuts,route,brief,live)
+  if(!live())return
+  const clips=finishReel(cuts,steps,reference,fx)
+  proposal={clips,foley,layers:[...inserts,...layers(),...template,...captions]}
+  report(route+' · '+inserts.length+'/'+assets.length+' cutaways · '+captions.length+' captions · '+template.length+' template layers'+(reference?' · '+reference.cuts+' reference cuts':'')+'\n'+(guard?'SRT protected · ':'')+(pcm?'Quiet cuts · ':'')+rows.length+' shots · '+target/24+'s · analysed in '+((performance.now()-started)/1000).toFixed(1)+'s\n'+rows.map(r=>(r.offset/24).toFixed(2)+'s → '+((r.offset+r.n)/24).toFixed(2)+'s').join('\n'))
   accept.disabled=false
  })
- accept.onclick=()=>{checkpoint();p.clips=proposal;t=0;$('box').close();refresh(0)}
+ accept.onclick=()=>{checkpoint();Object.assign(p,proposal);t=0;$('box').close();refresh(0)}
 }
 
 function mapCaptions(segments,clips,m){
@@ -194,4 +286,55 @@ function protectDialogue(rows,frames,pcm,cues=[]){
   else merged.push({...r})
  }
  return merged
+}
+
+// Keep source ranges authoritative even when a remote planner proposes new timings.
+function finishReel(clips,steps,reference,fx){
+ if(steps.length!==clips.length)throw Error('Planner returned the wrong scene count.')
+ return clips.map((c,i)=>{
+  const raw=steps[i],fields=Object.keys(raw).length?validate(JSON.stringify(raw)):{}
+  const ref=reference?.steps?.length?reference.steps[i%reference.steps.length]:reference?.style||{}
+  const {seconds,name,...style}={...fields,...ref}
+  return {...c,...style,fx,offset:c.offset,n:c.n,m:c.m}
+ })
+}
+function cutawayLayers(clips,assets){
+ let cursor=0,used=0
+ const result=[]
+ for(const [i,c] of clips.entries()){
+  const a=assets[used],start=cursor+Math.floor(c.n*.15)
+  cursor+=c.n
+  if(!a||i%2===0)continue
+  const n=Math.min(72,Math.floor(c.n*.7),Math.floor(a.duration*24))
+  if(n<12)continue
+  used++
+  const key={...base,X:50,Y:50,Size:100}
+  result.push({id:uid(),kind:'video',m:a.m,text:'Cutaway '+used,start,end:start+n,cover:true,
+   keys:[{...key,frame:0,Opacity:0},{...key,frame:4},{...key,frame:n-5,Size:104},{...key,frame:n-1,Opacity:0,Size:104}],ease:'Smooth'})
+ }
+ return result
+}
+function reelRoute(route,count,vision){
+ if(route==='smart')return vision&&count<=12?'frames':'local'
+ if(route==='frames'&&(!vision||count>12))throw Error('Vision needs an enabled server and 12 shots or fewer.')
+ return route
+}
+async function styleReel(clips,route,brief,live){
+ if(route==='local')return clips.map(()=>interpret(brief))
+ const frames=route==='frames'
+ if(!brief)throw Error('Enter a brief for the selected model.')
+ if(!confirm('Send your brief and '+(frames?'three small frames per shot to OpenAI':'shot lengths to the selected model')+'? Provider charges may apply.'))throw Error('Cancelled before sending.')
+ if(!frames){
+  const shots=clips.map(c=>({type:'video',seconds:c.n/24}))
+  return JSON.parse((await postJSON('direct',{prompt:brief,planner:route,shots})).recipe)
+ }
+ const pictures=[]
+ for(const c of clips){
+  if(!live())throw Error('Draft changed.')
+  report('Preparing visual samples '+(pictures.length+1)+' / '+clips.length)
+  pictures.push(await storyStrip(media[c.m],c))
+ }
+ if(!live())throw Error('Draft changed.')
+ const result=await postJSON('vision',{pictures,reference:false,prompt:brief,arc:'Chronological documentary'})
+ return result.shots.map(({index,beat,...style})=>style)
 }

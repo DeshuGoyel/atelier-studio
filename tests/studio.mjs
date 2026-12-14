@@ -206,3 +206,50 @@ test('cue guard refuses impossible cuts and allows uninterrupted speech',()=>{
  const out=env.protectDialogue([{start:0,offset:0,n:48},{start:48,offset:48,n:48}],120,null,cues)
  assert.equal(out.length,1);assert.equal(out[0].n,96)
 })
+test('director preserves source ranges through reference and planner styling',()=>{
+ const clips=[{m:0,n:72,offset:48},{m:1,n:108,offset:64}]
+ const out=env.finishReel(clips,[{seconds:1,Exposure:120},{Push:8}],{steps:[{seconds:2,Exposure:90}]},'Film')
+ assert.equal(out[0].Exposure,90);assert.equal(out[1].Push,8)
+ assert.equal(out[1].fx,'Film')
+ assert.equal(out[0].n+out[1].n,180);assert.equal(out[1].offset,64)
+ assert.throws(()=>env.finishReel(clips,[{offset:5},{Push:5}]))
+ assert.throws(()=>env.finishReel(clips,[]))
+})
+test('director places silent cutaways within alternate shots and asset lengths',()=>{
+ const rows=env.cutawayLayers(Array.from({length:4},()=>({n:96})),[{m:9,duration:1},{m:12,duration:8}])
+ assert.equal(rows.length,2)
+ assert.ok(rows[0].start>=96&&rows[0].end<=192&&rows[0].end-rows[0].start===24)
+ assert.ok(rows[1].start>=288&&rows[1].end<=384&&rows[1].cover)
+ assert.equal(rows[1].keys.at(-1).Opacity,0)
+})
+test('director chooses a local route when vision is unavailable or over capacity',()=>{
+ assert.equal(env.reelRoute('smart',12,true),'frames')
+ assert.equal(env.reelRoute('smart',13,true),'local')
+ assert.equal(env.reelRoute('smart',3,false),'local')
+ assert.throws(()=>env.reelRoute('frames',13,true))
+})
+test('local Director reviews a combined draft before committing template, grade, captions and B-roll',async()=>{
+ const controls={}
+ class Option{constructor(name,value){this.value=value}}
+ const get=id=>controls[id]??={files:[],options:[],value:'',isConnected:true,add(o){this.options.push(o)},replaceChildren(){}}
+ const app={init(){},location:{search:""},structuredClone,crypto,Option,document:{createElement(){return {}}},$:get,performance,window:{addEventListener(){}},p:{clips:[{m:0,n:24}]},media:[0,1].map(i=>({video:true,file:{},name:String(i),el:{duration:12}})),clip:m=>({m}),selected:()=>({m:0}),checkpoint(){},refresh(){},popup(){},t:0}
+ vm.createContext(app)
+ for(const file of ['motion','production','production-hub','director'])vm.runInContext(readFileSync('web/'+file+'.js','utf8'),app)
+ get('box').open=true;get('box').querySelectorAll=()=>[];get('box').close=()=>{}
+ app.account=async()=>({});app.videoSamples=async()=>Array.from({length:36},(_,i)=>({time:i/3,score:i}))
+ get('autoHighlights').onclick()
+ Object.assign(get('reelRoll'),{selectedOptions:[{value:1}]})
+ for(const [id,value] of Object.entries({sourceHighlight:0,cutLength:6,cutPace:48,reelBrief:'warm',reelModel:'local',reelFx:'Dust'}))get(id).value=value
+ get('cueGuard').files=[{text:async()=> '00:00:02,500 --> 00:00:03,000\nHello'}]
+ get('reelSubs').checked=true
+ get('reelAE').files=[{text:async()=>JSON.stringify({format:'atelier-ae-1',layers:[{start:2,end:22,text:'Title',keys:[{X:50,Y:40,Opacity:100,Rotation:0,Size:100}]}]})}]
+ await get('scanSource').onclick()
+ assert.equal(get('acceptHighlights').disabled,false,get('report').textContent)
+ assert.equal(app.p.clips.length,1)
+ get('acceptHighlights').onclick()
+ assert.equal(app.p.clips.reduce((n,c)=>n+c.n,0),144)
+ assert.equal(app.p.clips[0].look,'Amber')
+ assert.ok(app.p.layers.some(l=>l.start===2&&l.end===22&&l.text==='Title'))
+ assert.ok(app.p.layers.some(l=>l.cover))
+ assert.ok(app.p.layers.some(l=>l.text==='Hello'))
+})

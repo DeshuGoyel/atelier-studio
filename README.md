@@ -149,3 +149,9 @@ In Voice & captions, select the source scene and import a local SRT timed agains
 ### Dialogue safeguards
 
 In Highlights, enable quieter cut points to search within ±12 frames of each proposed start. The browser scores 100 ms of audio on the first channel at each boundary. The CLI uses mono downmix. Optional source SRT cues prohibit boundaries inside their timestamp ranges. If no valid plan exists, change duration or pace. Silence is only a proxy for pauses. Review dialogue before publishing. Test with node scripts/highlights.mjs input.mp4 output.mp4 15 --quiet. The sidecar compares mean boundary levels in dBFS excluding source endpoints.
+
+### Director workflow
+
+Open Media Vault → Highlights. Select a source and target duration. The reference sampler estimates median shot duration and a repeating colour sequence from the first 30 seconds. Local brief commands affect styling. Timing comes from the pace selector or reference. Auto uses configured OpenAI vision for up to twelve shots after confirmation, otherwise local rules. Named text planners receive the brief and durations only. All styles preserve the selected ranges.
+
+Select vault videos for silent, full-frame animated cutaways on alternate shots. The optional Higgsfield action sends a brief after paid confirmation. Check & add requires an allowed CDN host for automatic import. Otherwise download via the provided link and import through the vault. Captions use the original SRT. The optional After Effects bridge JSON uses composition-relative times starting at the opening frame. Existing independent layers stay fixed. Review the proposal before applying. Export records locally before optional cloud encoding. GPU availability depends on server configuration.

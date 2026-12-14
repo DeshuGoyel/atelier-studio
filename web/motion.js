@@ -50,7 +50,7 @@ function drawLayers(){pauseLayers()
   }
   if(l.spin)projectPlane(l,a,w,h,texture)
   else if(l.kind!=='text'){
-   const m=media[l.m],z=Math.min(w*.32/m.w,h*.32/m.h)
+   const m=media[l.m],z=l.cover?Math.max(w/m.w,h/m.h):Math.min(w*.32/m.w,h*.32/m.h)
    ctx.drawImage(texture,-m.w*z/2,-m.h*z/2,m.w*z,m.h*z)
   }else{
    ctx.fillStyle=l.color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.round(w*.043)+'px '+l.font;ctx.shadowColor='#0009';ctx.shadowBlur=12;ctx.fillText(l.text,0,0,w*.93)
