@@ -69,6 +69,7 @@ async function handle(req,env){
  if(path==='/api/v1/plugins/run'){
   try{return reply({steps:compilePlugin(data)})}catch{return invalid()}
  }
+ if(path==='/api/v1/timeline')return await teamTimeline(store,id,data)
  if(path==='/api/v1/exchange')return await exchange(store,id,data)
  if(path==='/api/v1/credits')return await credits(store,env,prefix,false)
  if(path==='/api/v1/brand'){
@@ -362,4 +363,44 @@ function compilePlugin({version,shots,rules}){
   if(!validStep(result))throw Error()
   return result
  })
+}
+
+// A room is a private, fixed-order cut. Only a version-matched write can replace it.
+function validTimeline(rows){
+ return Array.isArray(rows)&&rows.length>0&&rows.length<=80&&rows.every(row=>{
+  if(!row||typeof row!=='object'||Array.isArray(row))return false
+  const {source,title,n,offset,Volume,fx,...grade}=row
+  return typeof source==='string'&&/^[0-9a-f]{64}$/.test(source)&&typeof title==='string'&&title.length<=120&&
+   Number.isInteger(n)&&n>0&&n<=864000&&Number.isInteger(offset)&&offset>=0&&offset<=864000&&
+   Number.isFinite(Volume)&&Volume>=0&&Volume<=100&&['Film','Prism','Dust','None'].includes(fx)&&
+   Object.keys(grade).length===10&&!Object.hasOwn(grade,'seconds')&&validStep(grade)
+ })
+}
+async function teamTimeline(store,id,{op,room,rows,rev}){
+ if(!store)return disabled()
+ const conflict=()=>reply({error:'Room changed. Review latest before publishing.'},409)
+ if(op==='create'){
+  if(!validTimeline(rows))return invalid()
+  const room=crypto.randomUUID(),state={rev:1,rows,expires:Date.now()+86400000}
+  await store.put('timeline/'+room,JSON.stringify({...state,owner:id}))
+  return reply({...state,room,canClose:true})
+ }
+ if(!uuid(room))return invalid()
+ const key='timeline/'+room,obj=await store.get(key)
+ if(!obj)return reply({error:'Timeline not found'},404)
+ const {owner,...state}=JSON.parse(await obj.text())
+ if(state.closed||state.expires<=Date.now())return reply({error:'Timeline closed or expired'},410)
+ const canClose=owner===id
+ if(op==='read')return reply({room,...state,canClose})
+ if(op==='check')return reply({rev:state.rev})
+ if(op==='close'&&!canClose)return reply({error:'Only the creator can close this timeline'},403)
+ if(rev!==state.rev)return conflict()
+ if(op==='close'){
+  const done=await store.put(key,JSON.stringify({closed:true}),{onlyIf:{etagMatches:obj.etag}})
+  return done?reply({closed:true}):conflict()
+ }
+ if(op!=='save'||!validTimeline(rows)||rows.length!==state.rows.length||rows.some((row,i)=>row.source!==state.rows[i].source))return invalid()
+ const next={rev:rev+1,rows,expires:state.expires}
+ const done=await store.put(key,JSON.stringify({...next,owner}),{onlyIf:{etagMatches:obj.etag}})
+ return done?reply({room,...next,canClose}):conflict()
 }

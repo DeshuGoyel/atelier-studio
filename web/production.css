@@ -31,3 +31,4 @@
 }
 
 :root{--brand:#ff5545}button.accent,#quick{background:var(--brand)}
+#team{color:#97ddcd}#teamCode{width:100%;font-family:monospace}.teamReport{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;line-height:1.65}

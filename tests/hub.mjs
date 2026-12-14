@@ -85,3 +85,22 @@ test('developer compile checks bearer and returns a bounded plan',async()=>{
  assert.equal((await request('incorrect')).status,401)
  assert.deepEqual(await (await request(token)).json(),{steps:[{Push:5}]})
 })
+test('team timeline rejects stale updates, malformed fields and unauthorized closure',async()=>{
+ const path='v1/timeline'
+ const row={source:'a'.repeat(64),title:'Demo',n:48,offset:0,Volume:100,fx:'None',motion:'Still',transition:'Cut',overlay:'None',look:'Amber',Zoom:100,Push:5,Exposure:100,Contrast:100,Saturation:100,Warmth:0}
+ const create=changes=>post(path,{op:'create',rows:[{...row,...changes}]})
+ for(const change of [{n:-1},{source:'file.mov'},{url:'private'},{title:'x'.repeat(121)},{look:'unknown'}])assert.equal((await create(change)).status,400)
+ const state=await (await create({})).json(),room=state.room
+ assert.ok(room)
+ const guest=body=>post(path,{room,...body},{},'guest')
+ assert.equal((await guest({op:'close',rev:1})).status,403)
+ assert.equal((await guest({op:'save',rev:1,rows:[{...row,source:'b'.repeat(64)}]})).status,400)
+ const save=title=>guest({op:'save',rev:1,rows:[{...row,title}]})
+ const results=await Promise.all([save('one'),save('two')])
+ assert.deepEqual(results.map(x=>x.status).sort(),[200,409])
+ const latest=await (await guest({op:'read'})).json()
+ assert.equal(latest.rev,2);assert.equal(latest.canClose,false);assert.equal(latest.owner,undefined)
+ assert.equal((await guest({op:'check'})).status,200)
+ assert.equal((await post(path,{op:'close',room,rev:2})).status,200)
+ assert.equal((await guest({op:'read'})).status,410)
+})

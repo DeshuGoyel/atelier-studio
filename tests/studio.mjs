@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production','suite','production-hub'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','production','suite','production-hub','team'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -123,4 +123,24 @@ test('AE and vision title import bounds transforms and rejects invalid values',(
  assert.equal(layer.keys[1].frame,71)
  assert.equal(layer.keys[0].X,100)
  assert.throws(()=>env.textBridge({keys:[{...key,Size:null}]},72))
+})
+test('team merges different fields and flags competing titles',()=>{
+ const base=[{source:'a',title:'A',look:'Amber',n:48}]
+ const mine=[{...base[0],title:'B',look:'Noir'}],other=[{...base[0],title:'C',n:72}]
+ const result=env.mergeTimeline(base,mine,other)
+ assert.equal(result.conflicts.length,1)
+ assert.equal(result.conflicts[0].key,'title')
+ assert.equal(result.rows[0].look,'Noir');assert.equal(result.rows[0].n,72)
+ assert.equal(mine[0].n,48)
+ assert.equal(env.mergeTimeline(base,mine,mine).conflicts.length,0)
+ assert.throws(()=>env.mergeTimeline(base,mine,[{source:'b'}]))
+ assert.throws(()=>env.mergeTimeline(base,mine,[]))
+})
+test('merged trim preserves local media and checks length and locks',()=>{
+ const vault=[{video:true,el:{duration:2}}],clips=[{m:0,n:48}]
+ const merge=(offset,layers=[])=>env.materializeCut([{source:'x',offset,n:24}],clips,vault,layers)
+ assert.equal(merge(24)[0].m,0)
+ assert.equal(merge(24)[0].source,undefined)
+ assert.throws(()=>merge(25))
+ assert.throws(()=>merge(1,[{end:30,lock:true}]))
 })
