@@ -132,3 +132,23 @@ test('chronological arc keeps order and retains beat labels',async()=>{
   assert.equal((await res.json()).shots[0].beat,'Hook')
  }finally{global.fetch=old}
 })
+test('Higgsfield binds requests to account and restricts media fetch',async()=>{
+ const old=global.fetch,config={HF_CREDENTIALS:'test:key'}
+ try{
+  global.fetch=async(url,opts)=>{
+   assert.equal(opts.headers.Authorization,'Key test:key')
+   if(opts.method==='POST'){
+    assert.equal(JSON.parse(opts.body).duration,5)
+    return Response.json({request_id:'abc'})
+   }
+   return Response.json({status:'completed',video:{url:'https://cdn.example/movie.mp4'}})
+  }
+  for(const model of ['kling','seedance']){
+   const {job}=await (await post('higgsfield',{op:'submit',prompt:'sunset',ratio:'16:9',sound:false,model},config)).json()
+   assert.ok(job)
+   assert.equal((await post('higgsfield',{op:'check',job},config,'other')).status,404)
+   assert.equal((await post('higgsfield',{op:'import',job},config)).status,403)
+   assert.equal((await (await post('higgsfield',{op:'check',job},{...config,HF_MEDIA_HOSTS:'cdn.example'})).json()).canImport,true)
+  }
+ }finally{global.fetch=old}
+})

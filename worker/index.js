@@ -27,7 +27,7 @@ async function handle(req,env){
  if(method!=='GET'&&(req.headers.get('origin')!==u.origin||req.headers.get('x-studio')!=='1'))return reply({error:'Origin rejected'},403)
  let id=await digest(identity),prefix=id+'/',store=env.PROJECTS
  let paid=!!(env.STRIPE_SECRET&&env.STRIPE_PRICE),ai=planners(env).length>0,gpu=!!(env.RENDER_URL&&env.RENDER_SECRET)
- if(path==='/api/me')return reply({vision:!!env.OPENAI_API_KEY,metered:!!env.PLAN_CREDITS,planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
+ if(path==='/api/me')return reply({higgsfield:!!(env.HF_CREDENTIALS&&store),vision:!!env.OPENAI_API_KEY,metered:!!env.PLAN_CREDITS,planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
  if(path==='/api/projects'&&method==='GET'){
   if(!store)return disabled()
   const result=await store.list({prefix:prefix+'projects/',include:['customMetadata'],limit:100})
@@ -102,7 +102,7 @@ async function handle(req,env){
   await store.put(prefix+'plans/'+code,JSON.stringify({expires:Date.now()+3600000,shots:data.shots.map(({type,seconds})=>({type,seconds}))}))
   return reply({code})
  }
- const costly=['/api/render','/api/video','/api/direct','/api/broll','/api/vision'].includes(path)
+ const costly=(path==='/api/higgsfield'&&data.op==='submit')||['/api/render','/api/video','/api/direct','/api/broll','/api/vision'].includes(path)
  const billingEnv=env
  const debit=async()=>billingEnv.PLAN_CREDITS?credits(store,billingEnv,prefix,true):null
  if(costly&&env.REQUIRE_SUBSCRIPTION==='1'&&!env.PLAN_CREDITS){
@@ -114,6 +114,7 @@ async function handle(req,env){
   const subscription=await stripe(env,'subscriptions/'+sub)
   if(!customer||subscription.customer!==customer||!['active','trialing'].includes(subscription.status)||!subscription.items?.data?.some(x=>x.price?.id===env.STRIPE_PRICE))return denied()
  }
+ if(path==='/api/higgsfield')return await generateVideo(data,env,store,prefix,debit)
  if(path==='/api/vision')return await visualPlan(data,env,debit)
  if(path==='/api/video'){
   if(!env.VIDEO_URL?.startsWith('https://')||!env.VIDEO_SECRET)return disabled()
@@ -422,4 +423,54 @@ async function teamTimeline(store,id,{op,room,rows,rev}){
 
 function matchesPlan(subscription,customer,price){
  return Boolean(customer&&price&&subscription.customer===customer&&['active','trialing'].includes(subscription.status)&&subscription.items?.data?.some(item=>item.price?.id===price))
+}
+
+// Provider IDs and credentials never come from a submitted URL.
+const hfPaths={
+ kling:'kling-video/v3.0/std/text-to-video',
+ seedance:'bytedance/seedance-2.0/text-to-video'
+}
+async function generateVideo(data,env,store,prefix,debit){
+ if(!store||!env.HF_CREDENTIALS)return disabled()
+ const {op,job,model,prompt,ratio,sound}=data
+ const auth={Authorization:'Key '+env.HF_CREDENTIALS}
+ const call=(path,method='GET',body)=>fetch('https://api.higgsfield.ai/'+path,{
+  method,headers:{...auth,'Content-Type':'application/json'},redirect:'error',
+  body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)
+ })
+ if(op==='submit'){
+  if(typeof model!=='string'||!Object.hasOwn(hfPaths,model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>1200||!['16:9','9:16'].includes(ratio)||typeof sound!=='boolean')return invalid()
+  const payload={prompt:prompt.trim(),duration:5,aspect_ratio:ratio,...model==='kling'?{sound:sound?'on':'off'}:{resolution:'720p',generate_audio:sound}}
+  const denied=await debit()
+  if(denied)return denied
+  const response=await call(hfPaths[model],'POST',payload)
+  if(!response.ok)return reply({error:'Higgsfield did not accept this request. Check API access and balance.'},502)
+  const result=await response.json()
+  if(typeof result.request_id!=='string'||!/^[a-zA-Z0-9_-]{1,160}$/.test(result.request_id))return invalid()
+  const id=crypto.randomUUID()
+  await store.put(prefix+'generations/'+id,JSON.stringify({request:result.request_id,model,created:Date.now()}))
+  return reply({job:id,status:'submitted'})
+ }
+ if(!uuid(job)||!['check','cancel','import'].includes(op))return invalid()
+ const saved=await store.get(prefix+'generations/'+job)
+ if(!saved)return reply({error:'Job not found in this account'},404)
+ const {request}=JSON.parse(await saved.text())
+ const route='requests/'+request+'/'
+ if(op==='cancel'){
+  const response=await call(route+'cancel','POST')
+  return response.ok?reply({status:'cancel requested'}):reply({error:'Cannot cancel this job. Check status.'},409)
+ }
+ const response=await call(route+'status')
+ if(!response.ok)return reply({error:'Cannot check this generation right now.'},502)
+ const result=await response.json()
+ if(result.status!=='completed')return reply({status:['failed','nsfw','canceled','queued','in_progress'].includes(result.status)?result.status:'processing'})
+ const url=new URL(result.video?.url)
+ if(url.protocol!=='https:'||url.port||url.username||url.password)return invalid()
+ const canImport=(env.HF_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).includes(url.hostname)
+ if(op==='check')return reply({status:'completed',url:url.href,canImport})
+ if(!canImport)return reply({error:'Download the video and import the file manually.'},403)
+ const file=await fetch(url.href,{redirect:'error',signal:AbortSignal.timeout(45000)})
+ const length=Number(file.headers.get('content-length'))
+ if(!file.ok||file.headers.get('content-type')?.split(';')[0]!=='video/mp4'||!(length>0&&length<=90*1048576))return reply({error:'Expected an MP4 up to 90 MiB. Use manual import.'},502)
+ return new Response(file.body,{headers:{'content-type':'video/mp4','cache-control':'private,no-store','x-content-type-options':'nosniff'}})
 }

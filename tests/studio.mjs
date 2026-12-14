@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production','suite','production-hub','matte','team'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','production','suite','production-hub','matte','team','providers'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -164,4 +164,13 @@ test('bridge relinks unique video assets and rejects short or ambiguous sources'
  assert.equal(env.linkedLayer(row,vault).m,6)
  assert.throws(()=>env.linkedLayer({...row,end:48},vault))
  assert.throws(()=>env.linkedLayer(row,[...vault,asset]))
+})
+test('HyperFrames preserves trim, cut positions and escapes title',()=>{
+ const before=env.p
+ try{
+  env.p={clips:[{m:0,n:36,offset:12,title:'</div><script>bad()'},{m:0,n:24}]}
+  const html=env.framesHTML(['assets/shot-0.mp4'])
+  for(const s of ['data-start="1.5"','data-duration="2.5"','data-playback-start="0.5"','&lt;script&gt;'])assert.ok(html.includes(s))
+  assert.ok(!html.includes('<script>bad'))
+ }finally{env.p=before}
 })
