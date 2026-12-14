@@ -35,3 +35,18 @@ REQUIRE_SUBSCRIPTION=1 gates direct, broll, video and render against the current
 
 ### ChatGPT connection
 Auto edit → ChatGPT → Create code. Keep the dialog open and use the generated prompt with your private ATELIER plugin in ChatGPT. Load draft and review in the editor. Codes expire after one hour. Only shot types, durations and recipe settings are stored for this workflow. Expiration blocks access but does not purge records. The ChatGPT plugin and server-side OpenAI API are independent. The optional API planner defaults to gpt-5.4-mini via TEXT_MODEL and requires OPENAI_API_KEY.
+
+### Multiple text models
+Use Auto edit or Run sequence to choose a configured planner. Each server-side MODELS value is a comma-separated allowlist of exact provider model IDs. The editor sends a brief and, for sequences, shot types and durations only. No automatic cross-provider retries. The older ChatGPT plugin remains separate.
+
+| Route | Secret | Model list |
+|---|---|---|
+| OpenAI Responses | OPENAI_API_KEY | OPENAI_MODELS or TEXT_MODEL |
+| Claude compatibility | ANTHROPIC_API_KEY | ANTHROPIC_MODELS |
+| Gemini compatibility | GEMINI_API_KEY | GEMINI_MODELS |
+| OpenRouter | OPENROUTER_API_KEY | OPENROUTER_MODELS |
+| Trusted HTTPS gateway | LLM_API_KEY | LLM_MODELS |
+
+For the last route configure LLM_CHAT_URL as a full HTTPS Chat Completions endpoint. Choose models supporting system and user messages, max_tokens and JSON text output. Availability and cost depend on provider access. Store credentials in hosting secrets only. Image and video providers are independent.
+
+Without API credentials open Auto edit → Run sequence → Prepare prompt for any LLM. Review the prompt before sharing, paste the returned JSON array into the recipe field, then review and apply. Arrays shorter than the timeline repeat by design. Keep each request to 100 shots or fewer.

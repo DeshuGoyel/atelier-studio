@@ -40,3 +40,8 @@ test('untrusted steps rejected atomically',()=>{
  assert.throws(()=>env.sequencePlan([{seconds:2},{command:'run'}]))
  assert.equal(JSON.stringify(env.p),before)
 })
+test('portable model prompt omits filenames and captions',()=>{
+ const prompt=env.portableBrief('fast',[{m:0,n:48,title:'private'}])
+ assert.ok(!prompt.includes('private')&&!prompt.includes('a.mp4'))
+ assert.match(prompt,/"seconds":2/)
+})

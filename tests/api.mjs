@@ -84,3 +84,23 @@ test('ChatGPT draft stays private, excludes filenames, validates edits and expir
  db.set(key,JSON.stringify({expires:1}))
  assert.equal((await call('read_timeline')).result.isError,true)
 })
+test('model selection, credential isolation, invalid route and unsafe recipe rejection',async()=>{
+ const config={ANTHROPIC_API_KEY:'secret1',ANTHROPIC_MODELS:'one,two',GEMINI_API_KEY:'secret2',GEMINI_MODELS:'three',OPENROUTER_API_KEY:'secret3',OPENROUTER_MODELS:'org/model:free',LLM_CHAT_URL:'https://example.org/chat/completions',LLM_MODELS:'custom',LLM_API_KEY:'secret4'}
+ const headers={origin:host,'x-studio':'1','oai-authenticated-user-id':'abc'}
+ const catalog=await (await app.fetch(new Request(host+'/api/me',{headers}),config)).json()
+ assert.equal(catalog.planners.length,5)
+ assert.ok(!JSON.stringify(catalog).includes('secret'))
+ const post=planner=>app.fetch(new Request(host+'/api/direct',{method:'POST',headers,body:JSON.stringify({prompt:'fast',planner})}),config)
+ const old=global.fetch
+ let calls=[],answer='{"seconds":2}'
+ try{
+ global.fetch=async(url,o)=>{calls.push([new URL(url).host,o.headers.Authorization,JSON.parse(o.body).model]);return Response.json({choices:[{message:{content:answer}}]})}
+ assert.equal((await post('unlisted')).status,400)
+ for(const {id} of catalog.planners)assert.equal((await post(id)).status,200)
+ assert.deepEqual(calls.map(x=>x[1]),[1,1,2,3,4].map(i=>'Bearer secret'+i))
+ assert.deepEqual(calls[3],['openrouter.ai','Bearer secret3','org/model:free'])
+ answer='{"command":"run"}'
+ assert.equal((await post('anthropic:one')).status,502)
+ assert.equal(calls.length,6)
+ }finally{global.fetch=old}
+})

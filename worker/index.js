@@ -21,8 +21,8 @@ async function handle(req,env){
  if(!identity)return reply({error:'Sign in to your private site'},401)
  if(method!=='GET'&&(req.headers.get('origin')!==u.origin||req.headers.get('x-studio')!=='1'))return reply({error:'Origin rejected'},403)
  let id=await digest(identity),prefix=id+'/',store=env.PROJECTS
- let paid=!!(env.STRIPE_SECRET&&env.STRIPE_PRICE),ai=!!env.OPENAI_API_KEY,gpu=!!(env.RENDER_URL&&env.RENDER_SECRET)
- if(path==='/api/me')return reply({video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
+ let paid=!!(env.STRIPE_SECRET&&env.STRIPE_PRICE),ai=planners(env).length>0,gpu=!!(env.RENDER_URL&&env.RENDER_SECRET)
+ if(path==='/api/me')return reply({planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
  if(path==='/api/projects'&&method==='GET'){
   if(!store)return disabled()
   const result=await store.list({prefix:prefix+'projects/',include:['customMetadata'],limit:100})
@@ -120,7 +120,7 @@ async function handle(req,env){
   if(!r.ok)return reply({error:'Render failed'},502)
   return new Response(r.body,{headers:{'content-type':'video/mp4','cache-control':'no-store'}})
  }
- if(!['/api/direct','/api/broll'].includes(path)||!ai)return disabled()
+ if(!['/api/direct','/api/broll'].includes(path)||(path==='/api/broll'?!env.OPENAI_API_KEY:!ai))return disabled()
  if(typeof data.prompt!=='string'||!data.prompt.trim()||data.prompt.length>1600)return invalid()
  const img=path.endsWith('broll')
  let body=img?{model:env.IMAGE_MODEL||'gpt-image-1',prompt:data.prompt,size:'1536x1024',n:1}:{model:env.TEXT_MODEL||'gpt-5.4-mini',store:false,instructions:'Translate the editing request to a single raw JSON object. Use only these optional properties: look Original/Amber/Noir/Frost, transition Fade/Slide/Cut/Flash, motion Rise/Fade/Still, overlay Letterbox/None/Vignette, seconds number 0.25 to 60 per shot, Push number 0 to 50, Exposure Contrast Saturation 20 to 180. Do not include markdown.',input:data.prompt}
@@ -129,10 +129,11 @@ async function handle(req,env){
   body.instructions=body.instructions.replace('a single raw JSON object','a raw JSON array of exactly '+data.shots.length+' edit objects in order, one per input shot. Vary pace, framing and grade to support the brief')
   body.input=JSON.stringify({brief:data.prompt,shots:data.shots.map(({type,seconds})=>({type,seconds}))})
  }
- const res=await fetch('https://api.openai.com/v1/'+(img?'images/generations':'responses'),{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!img)return await runPlanner(env,data,body)
+ const res=await fetch('https://api.openai.com/v1/images/generations',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)})
  if(!res.ok)return reply({error:'Model request failed. Check account and model access.'},502)
  const result=await res.json()
- return reply(img?{image:result.data[0].b64_json}:{recipe:result.output.flatMap(x=>x.content||[]).find(y=>y.type==='output_text').text})
+ return reply({image:result.data[0].b64_json})
 }
 export default {async fetch(req,env){try{return await handle(req,env)}catch{return reply({error:'Service unavailable or malformed input'},502)}}}
 const editFields=Object.fromEntries([
@@ -172,4 +173,40 @@ async function studioRPC(req,env){
  if(params.name!=='propose_cut'||!Array.isArray(steps)||steps.length!==plan.shots.length||!steps.every(validStep))return answer('Supply one valid edit per scene.',true)
  await env.PROJECTS.put(key,JSON.stringify({...plan,steps}))
  return answer('Draft saved. Choose Load draft in ATELIER and review before applying.')
+}
+
+// Only operator-configured routes and exact model IDs may receive a brief.
+function planners(env){
+ const options=[]
+ function add(key,label,url,models,secret){
+  if(!secret||!url?.startsWith('https://'))return
+  for(const model of (models||'').split(',').map(x=>x.trim()).filter(Boolean)){
+   if(!/^[a-zA-Z0-9_.:/@+-]{1,160}$/.test(model))continue
+   const id=key+':'+model
+   if(!options.some(x=>x.id===id))options.push({id,label:label+' · '+model,url,model,secret,key})
+  }
+ }
+ add('openai','OpenAI','https://api.openai.com/v1/responses',env.OPENAI_MODELS||env.TEXT_MODEL||'gpt-5.4-mini',env.OPENAI_API_KEY)
+ add('anthropic','Claude','https://api.anthropic.com/v1/chat/completions',env.ANTHROPIC_MODELS,env.ANTHROPIC_API_KEY)
+ add('gemini','Gemini','https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',env.GEMINI_MODELS,env.GEMINI_API_KEY)
+ add('router','OpenRouter','https://openrouter.ai/api/v1/chat/completions',env.OPENROUTER_MODELS,env.OPENROUTER_API_KEY)
+ add('custom','Custom',env.LLM_CHAT_URL,env.LLM_MODELS,env.LLM_API_KEY)
+ return options
+}
+async function runPlanner(env,data,body){
+ const list=planners(env)
+ if(!list.length)return disabled()
+ const route=data.planner===undefined?list[0]:list.find(x=>x.id===data.planner)
+ if(!route)return invalid()
+ const {model,url,secret,key}=route
+ const payload=key==='openai'?{...body,model}:{model,messages:[{role:'system',content:body.instructions},{role:'user',content:body.input}],max_tokens:4096}
+ const r=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify(payload)})
+ if(!r.ok)return reply({error:'Planner request failed. Check model access and quota.'},502)
+ const result=await r.json()
+ const raw=key==='openai'?result.output?.flatMap(x=>x.content||[]).find(y=>y.type==='output_text')?.text:result.choices?.[0]?.message?.content
+ try{
+  const edits=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))
+  if(data.shots?(!Array.isArray(edits)||edits.length!==data.shots.length||!edits.every(validStep)):!validStep(edits))throw Error()
+  return reply({recipe:JSON.stringify(edits),planner:route.id})
+ }catch{return reply({error:'Invalid edit plan. Try another model or a shorter brief.'},502)}
 }

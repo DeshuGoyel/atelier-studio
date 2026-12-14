@@ -122,7 +122,8 @@ function action(id,fn){
  let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
 }
 $('quick').onclick=()=>{
- panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option><option>AI · send brief only</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ populateModels($('engine'))
  $('sfx').checked=!!p.foley
  $("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
  let proposal,stamp=0
@@ -130,7 +131,7 @@ $('quick').onclick=()=>{
  for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
  action('prepare',async()=>{
   invalidate();let rev=stamp,prompt=$('brief').value,ai=$('engine').selectedIndex,all=!$('target').selectedIndex
-  let opts=ai?validate((await (await api('direct',{prompt})).json()).recipe):interpret(prompt)
+  let opts=ai?validate((await (await api('direct',{prompt,planner:$('engine').value})).json()).recipe):interpret(prompt)
   const pick=$('pick').checked,fx=$('styleFX').value
   if(!Object.keys(opts).length&&!$('minute').checked&&!pick&&!$("beats").checked&&fx==='Keep effects'&&$('sfx').checked===!!p.foley)throw Error('No matching command. Try fast, slow, warm, noir, bright, fade or a duration in seconds.')
   let minute=$('minute').checked
@@ -452,17 +453,24 @@ function sequencePlan(steps,source=p.clips){
  return clips
 }
 function runSequence(prefill){
- panel('Run a shot sequence','<p class=tip>Each JSON recipe controls one scene. The list repeats across the timeline. Only approved editor fields run locally.</p><textarea id=shotBrief rows=2 placeholder="Start energetic, slow down for the final reveal"></textarea><button id=shotAI disabled>AI planner offline</button><p class=tip>AI uses your brief and each clip’s type and duration. No files or filenames are sent. Provider charges may apply.</p><input id=seqFile type=file accept=".json,.md"><textarea id=steps rows=7></textarea><button id=reviewSteps>Review sequence</button><button id=commitSteps disabled>Apply sequence</button>')
+ panel('Run a shot sequence','<p class=tip>Each JSON recipe controls one scene. The list repeats across the timeline. Only approved editor fields run locally.</p><textarea id=shotBrief rows=2 placeholder="Start energetic, slow down for the final reveal"></textarea><select aria-label="AI model" id=shotModel><option value="">Select model</option></select><button id=shotAI disabled>AI planner offline</button><p class=tip>AI uses your brief and each clip’s type and duration. No files or filenames are sent. Provider charges may apply.</p><button id=external>Prepare prompt for any LLM</button><textarea id=portable rows=5 readonly hidden></textarea><input id=seqFile type=file accept=".json,.md"><textarea id=steps rows=7></textarea><button id=reviewSteps>Review sequence</button><button id=commitSteps disabled>Apply sequence</button>')
  const box=$('steps'),ok=$('commitSteps')
  box.value=JSON.stringify(Array.isArray(prefill)?prefill:[{seconds:1.5,look:'Amber',Push:12},{seconds:3,look:'Original',Push:3}],null,2)
  let draft
  const planner=$('shotAI')
- account().then(a=>{if(a.ai){planner.disabled=false;planner.textContent='Draft with AI'}}).catch(()=>{})
+ populateModels($('shotModel'),planner)
+ $('external').onclick=()=>{
+  const out=$('portable')
+  out.hidden=false
+  out.value=portableBrief($('shotBrief').value,p.clips)
+  out.select()
+  report('Copy this prompt to your preferred model. Paste its JSON over the example below and click Review sequence.')
+ }
  action('shotAI',async()=>{
   const shots=p.clips.map(c=>({type:media[c.m].video?'video':'still',seconds:c.n/24}))
   if(shots.length>100)throw Error('Use at most 100 shots.')
   const prompt=$('shotBrief').value
-  const {recipe}=await (await api('direct',{prompt,shots})).json()
+  const {recipe}=await (await api('direct',{prompt,shots,planner:$('shotModel').value})).json()
   if(!box.isConnected)return
   const edits=JSON.parse(recipe)
   if(!Array.isArray(edits)||edits.length!==shots.length)throw Error('AI returned the wrong number of shots.')
@@ -481,7 +489,7 @@ function runSequence(prefill){
  action('reviewSteps',()=>{
   box.oninput()
   if(box.value.length>30000)throw Error('Sequence too long.')
-  draft=sequencePlan(JSON.parse(box.value))
+  draft=sequencePlan(JSON.parse(box.value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')))
   report(draft.map((c,i)=>(i+1)+' · '+c.look+' · '+(c.n/24).toFixed(2)+'s · push '+c.Push).join('\n'))
   ok.disabled=false
  })
@@ -521,4 +529,19 @@ function chatPlan(){
   sequencePlan(steps)
   runSequence(steps);$('reviewSteps').click()
  })
+}
+async function populateModels(select,button){
+ try{
+  const {planners=[]}=await account()
+  for(const {id,label} of planners)select.add(new Option(label,id))
+  if(!planners.length){const o=new Option('API offline · manual prompt in Run sequence','');o.disabled=true;select.add(o)}
+  if(button){
+   select.onchange=()=>{button.disabled=!select.value;button.textContent=select.value?'Draft with AI':'Select model'}
+   if(planners.length)select.onchange()
+  }
+ }catch{}
+}
+function portableBrief(brief,clips){
+ const shots=clips.map(c=>({type:media[c.m].video?'video':'still',seconds:c.n/24}))
+ return 'Plan a video edit. Return only a JSON array of exactly '+shots.length+' nonempty objects, one per input shot in order. Allowed fields: seconds (0.25–60), Push (0–50), look (Original, Amber, Noir, Frost), transition (Cut, Fade, Flash, Slide), motion (Still, Fade, Rise), Exposure (20–180), Saturation (0–200). No explanations.\n'+JSON.stringify({brief,shots})
 }
