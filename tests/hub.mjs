@@ -152,3 +152,22 @@ test('Higgsfield binds requests to account and restricts media fetch',async()=>{
   }
  }finally{global.fetch=old}
 })
+test('speech routes validate configuration and minimize response data',async()=>{
+ const old=global.fetch
+ try{
+  assert.equal((await post('narrate',{text:'a'})).status,503)
+  const config={ELEVENLABS_API_KEY:'test',ELEVENLABS_VOICE_ID:'voice'}
+  assert.equal((await post('narrate',{text:' '},config)).status,400)
+  global.fetch=async(url,o)=>{
+   if(url.includes('elevenlabs')){
+    assert.equal(o.headers['xi-api-key'],'test')
+    return new Response('audio',{headers:{'Content-Type':'audio/mpeg'}})
+   }
+   assert.equal(o.body.get('model'),'whisper-1')
+   return Response.json({segments:[{start:1,end:2,text:'Hello',tokens:[4]}]})
+  }
+  assert.equal(await (await post('narrate',{text:'Hello'},config)).text(),'audio')
+  const r=await app.fetch(new Request('https://app.example/api/transcribe',{method:'POST',headers:{origin:'https://app.example','x-studio':'1','oai-authenticated-user-id':'owner','content-type':'video/mp4'},body:'sample'}),{OPENAI_API_KEY:'test'})
+  assert.deepEqual(await r.json(),{segments:[{start:1,end:2,text:'Hello'}]})
+ }finally{global.fetch=old}
+})

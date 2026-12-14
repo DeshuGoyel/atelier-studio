@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production','suite','production-hub','matte','team','providers'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','production','suite','production-hub','matte','team','providers','director'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -173,4 +173,23 @@ test('HyperFrames preserves trim, cut positions and escapes title',()=>{
   for(const s of ['data-start="1.5"','data-duration="2.5"','data-playback-start="0.5"','&lt;script&gt;'])assert.ok(html.includes(s))
   assert.ok(!html.includes('<script>bad'))
  }finally{env.p=before}
+})
+test('highlight reel respects bounds and cannot invent footage',()=>{
+ const samples=Array.from({length:100},(_,i)=>({time:i/3,score:i%9}))
+ for(const n of [24,25,359,799,800]){
+  const rows=env.selectHighlights(samples,800,n,48)
+  let prev=0,t=0
+  for(const r of rows){assert.ok(r.offset>=prev);prev=r.offset+r.n;assert.equal(r.start,t);t+=r.n}
+  assert.equal(t,n);assert.ok(prev<=800)
+ }
+ assert.throws(()=>env.selectHighlights(samples,800,801,48))
+})
+test('captions respect trims, repeats and intervening sources',()=>{
+ const rows=env.mapCaptions([{start:1,end:3,text:' hello '}],[{m:0,n:36,offset:12},{m:1,n:24},{m:0,n:36,offset:48}],0)
+ assert.deepEqual(structuredClone(rows),[{start:12,end:36,text:'hello'},{start:60,end:84,text:'hello'}])
+})
+test('SRT handles Hindi, CRLF and invalid times',()=>{
+ const cue=env.parseSourceSrt('1\r\n00:00:01,500 --> 00:00:02,000\r\nनमस्ते')[0]
+ assert.equal(cue.start,1.5);assert.equal(cue.text,'नमस्ते')
+ assert.throws(()=>env.parseSourceSrt('00:00:02,000 --> 00:00:01,500\nHi'))
 })

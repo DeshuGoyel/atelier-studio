@@ -27,7 +27,7 @@ async function handle(req,env){
  if(method!=='GET'&&(req.headers.get('origin')!==u.origin||req.headers.get('x-studio')!=='1'))return reply({error:'Origin rejected'},403)
  let id=await digest(identity),prefix=id+'/',store=env.PROJECTS
  let paid=!!(env.STRIPE_SECRET&&env.STRIPE_PRICE),ai=planners(env).length>0,gpu=!!(env.RENDER_URL&&env.RENDER_SECRET)
- if(path==='/api/me')return reply({higgsfield:!!(env.HF_CREDENTIALS&&store),vision:!!env.OPENAI_API_KEY,metered:!!env.PLAN_CREDITS,planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
+ if(path==='/api/me')return reply({voice:!!(env.ELEVENLABS_API_KEY&&env.ELEVENLABS_VOICE_ID),whisper:!!env.OPENAI_API_KEY,higgsfield:!!(env.HF_CREDENTIALS&&store),vision:!!env.OPENAI_API_KEY,metered:!!env.PLAN_CREDITS,planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
  if(path==='/api/projects'&&method==='GET'){
   if(!store)return disabled()
   const result=await store.list({prefix:prefix+'projects/',include:['customMetadata'],limit:100})
@@ -48,7 +48,8 @@ async function handle(req,env){
   await store.put(loc,req.body,{customMetadata:{name}})
   return reply({ok:true})
  }
- const maxBytes=path==='/api/vision'?1800000:50000
+ const transcription=path==='/api/transcribe'
+ const maxBytes=transcription?24000000:path==='/api/vision'?1800000:50000
  if(method!=='POST'||Number(req.headers.get('content-length'))>maxBytes)return invalid()
  let data
  try{
@@ -63,7 +64,7 @@ async function handle(req,env){
    if(size>maxBytes){await reader.cancel();return reply({error:'Brief too large'},413)}
    chunks.push(value)
   }
-  data=JSON.parse(await new Blob(chunks).text())
+  data=transcription?{file:new Blob(chunks,{type:req.headers.get('content-type')||''})}:JSON.parse(await new Blob(chunks).text())
   if(!data||typeof data!=='object'||Array.isArray(data))return invalid()
  }catch{return invalid()}
  if(path==='/api/v1/plugins/run'){
@@ -102,7 +103,7 @@ async function handle(req,env){
   await store.put(prefix+'plans/'+code,JSON.stringify({expires:Date.now()+3600000,shots:data.shots.map(({type,seconds})=>({type,seconds}))}))
   return reply({code})
  }
- const costly=(path==='/api/higgsfield'&&data.op==='submit')||['/api/render','/api/video','/api/direct','/api/broll','/api/vision'].includes(path)
+ const costly=transcription||path==='/api/narrate'||(path==='/api/higgsfield'&&data.op==='submit')||['/api/render','/api/video','/api/direct','/api/broll','/api/vision'].includes(path)
  const billingEnv=env
  const debit=async()=>billingEnv.PLAN_CREDITS?credits(store,billingEnv,prefix,true):null
  if(costly&&env.REQUIRE_SUBSCRIPTION==='1'&&!env.PLAN_CREDITS){
@@ -114,6 +115,7 @@ async function handle(req,env){
   const subscription=await stripe(env,'subscriptions/'+sub)
   if(!customer||subscription.customer!==customer||!['active','trialing'].includes(subscription.status)||!subscription.items?.data?.some(x=>x.price?.id===env.STRIPE_PRICE))return denied()
  }
+ if(transcription||path==='/api/narrate')return speechService(data,env,debit,transcription)
  if(path==='/api/higgsfield')return await generateVideo(data,env,store,prefix,debit)
  if(path==='/api/vision')return await visualPlan(data,env,debit)
  if(path==='/api/video'){
@@ -473,4 +475,37 @@ async function generateVideo(data,env,store,prefix,debit){
  const length=Number(file.headers.get('content-length'))
  if(!file.ok||file.headers.get('content-type')?.split(';')[0]!=='video/mp4'||!(length>0&&length<=90*1048576))return reply({error:'Expected an MP4 up to 90 MiB. Use manual import.'},502)
  return new Response(file.body,{headers:{'content-type':'video/mp4','cache-control':'private,no-store','x-content-type-options':'nosniff'}})
+}
+
+async function speechService(data,env,debit,transcribe){
+ let url,headers,body
+ if(transcribe){
+  if(!env.OPENAI_API_KEY)return disabled()
+  const formats=new Map([['audio/mpeg','mp3'],['audio/wav','wav'],['audio/mp4','m4a'],['video/mp4','mp4'],['audio/webm','webm'],['video/webm','webm']])
+  const ext=formats.get(data.file.type)
+  if(!ext||!data.file.size)return invalid()
+  url='https://api.openai.com/v1/audio/transcriptions'
+  headers={Authorization:'Bearer '+env.OPENAI_API_KEY}
+  body=new FormData()
+  body.append('file',data.file,'source.'+ext)
+  body.append('model','whisper-1')
+  body.append('response_format','verbose_json')
+ }else{
+  if(!env.ELEVENLABS_API_KEY||!/^[a-zA-Z0-9_-]{1,100}$/.test(env.ELEVENLABS_VOICE_ID||''))return disabled()
+  if(typeof data.text!=='string'||!data.text.trim()||data.text.length>1000)return invalid()
+  url='https://api.elevenlabs.io/v1/text-to-speech/'+env.ELEVENLABS_VOICE_ID
+  headers={'xi-api-key':env.ELEVENLABS_API_KEY,'Content-Type':'application/json'}
+  body=JSON.stringify({text:data.text.trim(),model_id:'eleven_multilingual_v2'})
+ }
+ const denied=await debit()
+ if(denied)return denied
+ const r=await fetch(url,{headers,body,method:'POST',redirect:'error',signal:AbortSignal.timeout(90000)})
+ if(!r.ok)return reply({error:'Speech provider request failed. Check credentials, quota and input.'},502)
+ if(!transcribe){
+  if(!r.headers.get('content-type')?.startsWith('audio/'))return invalid()
+  return new Response(r.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'private,no-store'}})
+ }
+ const {segments}=await r.json()
+ if(!Array.isArray(segments)||segments.length>1000)return reply({error:'Try shorter footage.'},422)
+ return reply({segments:segments.map(({start,end,text})=>({start,end,text}))})
 }
