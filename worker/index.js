@@ -10,10 +10,13 @@ async function stripe(env,route,params,dedupe){
 }
 async function handle(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method
- if(path==='/api/v1/developer/compile'){
+ if(['/api/v1/developer/compile','/api/v1/developer/cuts'].includes(path)){
   if(!env.DEVELOPER_TOKEN||env.DEVELOPER_TOKEN.length<32||await digest(req.headers.get('authorization')||'')!==await digest('Bearer '+env.DEVELOPER_TOKEN))return reply({error:'API credential required'},401)
   if(method!=='POST'||!req.headers.has('content-length')||Number(req.headers.get('content-length'))>50000)return invalid()
-  try{return reply({steps:compilePlugin(await req.json())})}catch{return invalid()}
+  try{
+   const payload=await req.json()
+   return reply(path.endsWith('/cuts')?developerCuts(payload):{steps:compilePlugin(payload)})
+  }catch{return invalid()}
  }
  if(path==='/mcp')return await studioRPC(req,env)
  if(!path.startsWith('/api/')){
@@ -27,7 +30,7 @@ async function handle(req,env){
  if(method!=='GET'&&(req.headers.get('origin')!==u.origin||req.headers.get('x-studio')!=='1'))return reply({error:'Origin rejected'},403)
  let id=await digest(identity),prefix=id+'/',store=env.PROJECTS
  let paid=!!(env.STRIPE_SECRET&&env.STRIPE_PRICE),ai=planners(env).length>0,gpu=!!(env.RENDER_URL&&env.RENDER_SECRET)
- if(path==='/api/me')return reply({voice:!!(env.ELEVENLABS_API_KEY&&env.ELEVENLABS_VOICE_ID),whisper:!!env.OPENAI_API_KEY,higgsfield:!!(env.HF_CREDENTIALS&&store),vision:!!env.OPENAI_API_KEY,metered:!!env.PLAN_CREDITS,planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
+ if(path==='/api/me')return reply({developer:(env.DEVELOPER_TOKEN?.length||0)>=32,voice:!!(env.ELEVENLABS_API_KEY&&env.ELEVENLABS_VOICE_ID),whisper:!!env.OPENAI_API_KEY,fal:!!(env.FAL_KEY&&store),higgsfield:!!(env.HF_CREDENTIALS&&store),vision:!!env.OPENAI_API_KEY,metered:!!env.PLAN_CREDITS,planners:planners(env).map(({id,label})=>({id,label})),video:!!(env.VIDEO_URL&&env.VIDEO_SECRET),email:req.headers.get('oai-authenticated-user-email')||'Private workspace',paid,ai,gpu,cloud:!!store})
  if(path==='/api/projects'&&method==='GET'){
   if(!store)return disabled()
   const result=await store.list({prefix:prefix+'projects/',include:['customMetadata'],limit:100})
@@ -429,46 +432,64 @@ function matchesPlan(subscription,customer,price){
 
 // Provider IDs and credentials never come from a submitted URL.
 const hfPaths={
+ veo:'fal-ai/veo3.1/fast',
  kling:'kling-video/v3.0/std/text-to-video',
  seedance:'bytedance/seedance-2.0/text-to-video'
 }
 async function generateVideo(data,env,store,prefix,debit){
- if(!store||!env.HF_CREDENTIALS)return disabled()
+ if(!store)return disabled()
  const {op,job,model,prompt,ratio,sound}=data
- const auth={Authorization:'Key '+env.HF_CREDENTIALS}
- const call=(path,method='GET',body)=>fetch('https://api.higgsfield.ai/'+path,{
-  method,headers:{...auth,'Content-Type':'application/json'},redirect:'error',
+ let fal=model==='veo'
+ const call=(path,method='GET',body)=>fetch((fal?'https://queue.fal.run/':'https://api.higgsfield.ai/')+path,{
+  method,headers:{Authorization:'Key '+(fal?env.FAL_KEY:env.HF_CREDENTIALS),'Content-Type':'application/json'},redirect:'error',
   body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)
  })
  if(op==='submit'){
   if(typeof model!=='string'||!Object.hasOwn(hfPaths,model)||typeof prompt!=='string'||!prompt.trim()||prompt.length>1200||!['16:9','9:16'].includes(ratio)||typeof sound!=='boolean')return invalid()
-  const payload={prompt:prompt.trim(),duration:5,aspect_ratio:ratio,...model==='kling'?{sound:sound?'on':'off'}:{resolution:'720p',generate_audio:sound}}
+  if(!(fal?env.FAL_KEY:env.HF_CREDENTIALS))return disabled()
+  const payload={prompt:prompt.trim(),duration:fal?'8s':5,aspect_ratio:ratio,...model==='kling'?{sound:sound?'on':'off'}:{resolution:'720p',generate_audio:sound}}
   const denied=await debit()
   if(denied)return denied
   const response=await call(hfPaths[model],'POST',payload)
-  if(!response.ok)return reply({error:'Higgsfield did not accept this request. Check API access and balance.'},502)
+  if(!response.ok)return reply({error:'Provider did not accept this request. Check API access and balance.'},502)
   const result=await response.json()
   if(typeof result.request_id!=='string'||!/^[a-zA-Z0-9_-]{1,160}$/.test(result.request_id))return invalid()
+  let base=''
+  if(fal){
+   const paths=['fal-ai/veo3.1','fal-ai/veo3.1/fast'].map(x=>x+'/requests/'+result.request_id)
+   base=paths.find(x=>result.response_url==='https://queue.fal.run/'+x)
+   if(!base)return reply({error:'Unexpected queue endpoint. Check the fal dashboard before retrying.'},502)
+  }
   const id=crypto.randomUUID()
-  await store.put(prefix+'generations/'+id,JSON.stringify({request:result.request_id,model,created:Date.now()}))
+  await store.put(prefix+'generations/'+id,JSON.stringify({request:result.request_id,model,base,created:Date.now()}))
   return reply({job:id,status:'submitted'})
  }
  if(!uuid(job)||!['check','cancel','import'].includes(op))return invalid()
  const saved=await store.get(prefix+'generations/'+job)
  if(!saved)return reply({error:'Job not found in this account'},404)
- const {request}=JSON.parse(await saved.text())
- const route='requests/'+request+'/'
+ const {request,model:storedModel,base}=JSON.parse(await saved.text())
+ fal=storedModel==='veo'
+ if(!(fal?env.FAL_KEY:env.HF_CREDENTIALS))return disabled()
+ const route=(fal?base:'requests/'+request)+'/'
  if(op==='cancel'){
-  const response=await call(route+'cancel','POST')
+  const response=await call(route+'cancel',fal?'PUT':'POST')
   return response.ok?reply({status:'cancel requested'}):reply({error:'Cannot cancel this job. Check status.'},409)
  }
  const response=await call(route+'status')
  if(!response.ok)return reply({error:'Cannot check this generation right now.'},502)
- const result=await response.json()
+ let result=await response.json()
+ if(fal){
+  if(result.status!=='COMPLETED')return reply({status:({IN_QUEUE:'queued',IN_PROGRESS:'in_progress',CANCELLED:'canceled'})[result.status]||'failed'})
+  const output=await call(base)
+  if(!output.ok)return reply({status:'failed'})
+  const payload=await output.json()
+  if(!payload.video?.url)return reply({status:'failed'})
+  result={status:'completed',video:payload.video}
+ }
  if(result.status!=='completed')return reply({status:['failed','nsfw','canceled','queued','in_progress'].includes(result.status)?result.status:'processing'})
  const url=new URL(result.video?.url)
  if(url.protocol!=='https:'||url.port||url.username||url.password)return invalid()
- const canImport=(env.HF_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).includes(url.hostname)
+ const canImport=((fal?env.FAL_MEDIA_HOSTS:env.HF_MEDIA_HOSTS)||'').split(',').map(x=>x.trim().toLowerCase()).includes(url.hostname)
  if(op==='check')return reply({status:'completed',url:url.href,canImport})
  if(!canImport)return reply({error:'Download the video and import the file manually.'},403)
  const file=await fetch(url.href,{redirect:'error',signal:AbortSignal.timeout(45000)})
@@ -508,4 +529,21 @@ async function speechService(data,env,debit,transcribe){
  const {segments}=await r.json()
  if(!Array.isArray(segments)||segments.length>1000)return reply({error:'Try shorter footage.'},422)
  return reply({segments:segments.map(({start,end,text})=>({start,end,text}))})
+}
+
+// Stateless conversion from source ranges to the same portable EDL as the editor.
+function developerCuts({resolution,shots}){
+ if(!Array.isArray(resolution)||resolution.length!==2||resolution.some(x=>!Number.isInteger(x)||x<16||x>8192)||!Array.isArray(shots)||!shots.length||shots.length>100)throw Error()
+ let start=0
+ const audio=[]
+ const track=shots.map(({src,offset,dur,frames,sound})=>{
+  if(typeof src!=='string'||!src.trim()||src.length>180||/[\\/:\x00-\x1f]/.test(src)||!/[.](mov|mp4|webm|mkv|png|jpe?g|webp)$/i.test(src))throw Error()
+  if(![offset,dur,frames].every(Number.isSafeInteger)||offset<0||dur<1||frames>864000||offset+dur>frames||start+dur>864000||typeof sound!=='boolean')throw Error()
+  if(/\.(png|jpe?g|webp)$/i.test(src)&&(sound||offset))throw Error()
+  const row={src,offset,dur,start,stream:0}
+  start+=dur
+  if(sound)audio.push(row)
+  return row
+ })
+ return {version:'3',timebase:'24/1',resolution,v:[track],a:[audio]}
 }

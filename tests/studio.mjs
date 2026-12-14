@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production','suite','production-hub','matte','team','providers','director'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','director'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -234,7 +234,7 @@ test('local Director reviews a combined draft before committing template, grade,
  const get=id=>controls[id]??={files:[],options:[],value:'',isConnected:true,add(o){this.options.push(o)},replaceChildren(){}}
  const app={init(){},location:{search:""},structuredClone,crypto,Option,document:{createElement(){return {}}},$:get,performance,window:{addEventListener(){}},p:{clips:[{m:0,n:24}]},media:[0,1].map(i=>({video:true,file:{},name:String(i),el:{duration:12}})),clip:m=>({m}),selected:()=>({m:0}),checkpoint(){},refresh(){},popup(){},t:0}
  vm.createContext(app)
- for(const file of ['motion','production','production-hub','director'])vm.runInContext(readFileSync('web/'+file+'.js','utf8'),app)
+ for(const file of ['motion','analysis','production','production-hub','director'])vm.runInContext(readFileSync('web/'+file+'.js','utf8'),app)
  get('box').open=true;get('box').querySelectorAll=()=>[];get('box').close=()=>{}
  app.account=async()=>({});app.videoSamples=async()=>Array.from({length:36},(_,i)=>({time:i/3,score:i}))
  get('autoHighlights').onclick()
@@ -252,4 +252,10 @@ test('local Director reviews a combined draft before committing template, grade,
  assert.ok(app.p.layers.some(l=>l.start===2&&l.end===22&&l.text==='Title'))
  assert.ok(app.p.layers.some(l=>l.cover))
  assert.ok(app.p.layers.some(l=>l.text==='Hello'))
+})
+test('Blender manifest keeps timing and excludes muted audio',()=>{
+ const track=[{start:0,dur:24},{start:24,dur:72}]
+ const result=env.blenderManifest({v:[track],a:[track]},[{Volume:0},{Volume:55}])
+ assert.equal(result.a[0].length,1);assert.equal(result.a[0][0].volume,.55)
+ assert.equal(result.v[0][1].start,24);assert.equal(track[1].volume,undefined)
 })

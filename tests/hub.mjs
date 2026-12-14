@@ -171,3 +171,40 @@ test('speech routes validate configuration and minimize response data',async()=>
   assert.deepEqual(await r.json(),{segments:[{start:1,end:2,text:'Hello'}]})
  }finally{global.fetch=old}
 })
+test('Veo jobs use the saved provider, fixed queue origin and separate media trust',async()=>{
+ const old=global.fetch,env={FAL_KEY:'fal-only',HF_MEDIA_HOSTS:'cdn.example'}
+ const input={op:'submit',model:'veo',prompt:'City',sound:false,ratio:'9:16'}
+ let malicious=true
+ try{
+  global.fetch=async(url,o)=>{
+   assert.ok(url.startsWith('https://queue.fal.run/fal-ai/veo3.1/'))
+   assert.equal(o.headers.Authorization,'Key fal-only')
+   if(o.method==='POST'){
+    assert.equal(JSON.parse(o.body).duration,'8s')
+    return Response.json({request_id:'abc',response_url:malicious?'https://untrusted.example/abc':'https://queue.fal.run/fal-ai/veo3.1/requests/abc'})
+   }
+   if(url.endsWith('/cancel')){assert.equal(o.method,'PUT');return Response.json({})}
+   return Response.json(url.endsWith('/status')?{status:'COMPLETED'}:{video:{url:'https://cdn.example/video.mp4'}})
+  }
+  assert.equal((await post('higgsfield',input,env)).status,502)
+  malicious=false
+  const {job}=await (await post('higgsfield',input,env)).json()
+  assert.ok(job)
+  const data=await (await post('higgsfield',{op:'check',job,model:'kling'},env)).json()
+  assert.equal(data.status,'completed');assert.equal(data.canImport,false)
+  assert.equal((await post('higgsfield',{op:'cancel',job},env)).status,200)
+  assert.equal((await post('higgsfield',{op:'check',job},env,'elsewhere')).status,404)
+ }finally{global.fetch=old}
+})
+test('developer cuts create a continuous timeline and reject out-of-range sources',async()=>{
+ const token='X'.repeat(32)
+ const shot={src:'clip.mp4',offset:12,dur:48,frames:60,sound:true}
+ const send=(last,key=token)=>{
+  const body=JSON.stringify({resolution:[720,1280],shots:[shot,last]})
+  return app.fetch(new Request('https://example.org/api/v1/developer/cuts',{method:'POST',headers:{'content-length':String(body.length),authorization:'Bearer '+key},body}),{DEVELOPER_TOKEN:token})
+ }
+ assert.equal((await send(shot,'wrong')).status,401)
+ for(const bad of [{src:'../file.mp4'},{offset:13},{dur:-1},{sound:1}])assert.equal((await send({...shot,...bad})).status,400)
+ const edl=await (await send({...shot,sound:false})).json()
+ assert.equal(edl.v[0][1].start,48);assert.equal(edl.a[0].length,1)
+})

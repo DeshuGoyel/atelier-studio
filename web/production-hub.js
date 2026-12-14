@@ -2,7 +2,8 @@
 const postJSON=async(path,data)=>(await api(path,data)).json()
 const exchangeCall=data=>postJSON('v1/exchange',data)
 function hub(){
- panel('Production tools','<div class=labGrid><button id=visionCut>Vision director</button><button id=refType>Reference titles</button><button id=ae>After Effects bridge</button><button id=pluginsTool>Custom rules</button><button id=storeTools>Recipe exchange</button><button id=roomTools>Live recipe room</button><button id=jobs>Encoding jobs</button><button id=planInfo>Credits & branding</button></div><p class=tip>Remote services use your private workspace. Media is sent only when you request analysis or encoding.</p>')
+ panel('Production tools','<div class=labGrid><button id=connections>Service status</button><button id=visionCut>Vision director</button><button id=refType>Reference titles</button><button id=ae>After Effects bridge</button><button id=pluginsTool>Custom rules</button><button id=storeTools>Recipe exchange</button><button id=roomTools>Live recipe room</button><button id=jobs>Encoding jobs</button><button id=planInfo>Credits & branding</button></div><p class=tip>Remote services use your private workspace. Media is sent only when you request analysis or encoding.</p>')
+ $('connections').onclick=serviceStatus
  $('visionCut').onclick=()=>visionPanel(false)
  $('refType').onclick=()=>visionPanel(true)
  $('ae').onclick=aePanel
@@ -215,4 +216,24 @@ function linkedLayer(row,vault){
  const m=match[0],sourceIn=row.kind==='video'?row.sourceIn:0
  if(!Number.isSafeInteger(sourceIn)||sourceIn<0||row.kind==='video'&&sourceIn+row.end-row.start>Math.floor(vault[m].el.duration*24))throw Error('Footage is shorter than the exported layer.')
  return {...layer,kind:row.kind,m,sourceIn}
+}
+
+async function serviceStatus(){
+ panel('Service status','<p class=tip>Server configuration only. No live calls to providers or billing checks are made.</p><div id=serviceList></div><button id=serviceRefresh>Refresh</button>')
+ const list=$('serviceList')
+ async function check(){
+  const a=await account()
+  list.replaceChildren()
+  for(const [title,ready] of Object.entries({
+   'Project storage':a.cloud,'Text planners':a.ai,'OpenAI vision':a.vision,'Whisper':a.whisper,'ElevenLabs':a.voice,
+   'Veo via fal':a.fal,'Kling & Seedance':a.higgsfield,'Cloud encoding':a.cloud&&a.gpu,
+   'Stripe subscriptions':a.paid&&a.cloud,'Credit metering':a.metered&&a.paid&&a.cloud,'Developer API':a.developer
+  })){
+   const row=document.createElement('p')
+   row.textContent=title+' · '+(ready?'Configured':'Setup needed')
+   list.append(row)
+  }
+ }
+ action('serviceRefresh',check)
+ await $('serviceRefresh').onclick()
 }

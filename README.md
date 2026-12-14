@@ -155,3 +155,21 @@ In Highlights, enable quieter cut points to search within ±12 frames of each pr
 Open Media Vault → Highlights. Select a source and target duration. The reference sampler estimates median shot duration and a repeating colour sequence from the first 30 seconds. Local brief commands affect styling. Timing comes from the pace selector or reference. Auto uses configured OpenAI vision for up to twelve shots after confirmation, otherwise local rules. Named text planners receive the brief and durations only. All styles preserve the selected ranges.
 
 Select vault videos for silent, full-frame animated cutaways on alternate shots. The optional Higgsfield action sends a brief after paid confirmation. Check & add requires an allowed CDN host for automatic import. Otherwise download via the provided link and import through the vault. Captions use the original SRT. The optional After Effects bridge JSON uses composition-relative times starting at the opening frame. Existing independent layers stay fixed. Review the proposal before applying. Export records locally before optional cloud encoding. GPU availability depends on server configuration.
+
+### Portable projects and service setup
+
+Media Vault → Blender downloads a cut list and importer. Store both beside the original files and run the displayed command with Blender 4.3.2 in a fresh session. Supports constant 24 fps footage and stills. The native project carries primary edits, source sound and markers. Open Video Sequencer to edit. Set silent clips to volume zero. Independent tracks, transitions, colour and effects are excluded.
+
+Run a local CPU benchmark with Node 24, FFmpeg, FFprobe and Blender on PATH. Use a fresh output beside the source.
+
+    node scripts/highlights.mjs source.mp4 film.mp4 15 --quiet --reference reference.mp4 --brief "Warm highlights" --blend
+
+The CLI derives pace and mild colour adjustments from the first 30 seconds of a reference. Local keywords include warm, cool, noir and bright. The MP4, JSON timing report, .cuts.json and .blend are separate outputs. Keep sources private. Runtime includes local analysis and file creation. Professional quality requires editorial review.
+
+In Auto edit → Production tools → Service status, check which services have server configuration. This view does not verify provider balances or model access. To enable Veo 3.1 Fast in AI B-roll or Highlights, bind PROJECTS and set FAL_KEY. The existing POST /api/higgsfield job interface accepts model veo for an 8-second 720p job via fal. Set FAL_MEDIA_HOSTS only to approved output hostnames for direct MP4 import. Provider calls may incur fees. Check the dashboard before retrying ambiguous errors.
+
+POST /api/v1/developer/cuts accepts the same server-only bearer token as /compile and returns a portable 24 fps cut list. Maximum 100 shots, 50 KB JSON. Filenames must be local basenames. Durations, offsets and source lengths are expressed in frames. Example body
+
+    {"resolution":[720,1280],"shots":[{"src":"clip.mp4","offset":12,"dur":48,"frames":60,"sound":true}]}
+
+The API checks declared source bounds without reading media or creating cloud projects.

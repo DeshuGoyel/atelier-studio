@@ -376,13 +376,3 @@ function inspectFilm(){
  summary()
  action('repairFilm',()=>{const fixed=repairFilm(p,media);checkpoint();p=fixed;refresh();summary()})
 }
-function estimateMotion(a,b){
- let best=Infinity,dx=0,dy=0,baseline=0
- for(let x=-3;x<=3;x++)for(let y=-2;y<=2;y++){
-  let error=0
-  for(let j=3;j<24;j+=2)for(let i=4;i<44;i+=2)error+=Math.abs(a[j*48+i]-b[(j+y)*48+i+x])
-  if(x===0&&y===0)baseline=error
-  if(error<best){best=error;dx=x;dy=y}
- }
- return baseline>0&&best<baseline*.72?{dx,dy}:{dx:0,dy:0}
-}

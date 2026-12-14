@@ -15,10 +15,10 @@ function importGenerated(){
 }
 const returnVideo='<h3>Bring a render into ATELIER</h3><input type=file id=generatedFile accept="video/*"><div class=line><select id=placement><option value=end>Append scene</option><option value=layer>Video layer</option></select><button id=bringVideo>Import video</button></div>'
 $('videoQuick').onclick=async()=>{
- panel('Higgsfield · Generate B-roll',`<div class=line><select id=genModel><option value=kling>Kling 3.0 Standard</option><option value=seedance>Seedance 2.0 · 720p</option></select><select id=genRatio><option>9:16</option><option>16:9</option></select></div>
+ panel('Generate B-roll',`<div class=line><select id=genModel><option value=kling>Kling 3.0 Standard</option><option value=seedance>Seedance 2.0 · 720p</option><option value=veo>Veo 3.1 Fast · fal · 8s</option></select><select id=genRatio><option>9:16</option><option>16:9</option></select></div>
  <textarea rows=3 maxlength=1200 id=genPrompt placeholder="Slow dolly across a sunlit courtyard, morning mist, natural light"></textarea>
  <label><input id=genSound type=checkbox> Generate audio</label>
- <p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate 5 seconds</button>
+ <p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate video</button>
  <h3>Recent jobs on this device</h3><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
  <a target=_blank rel="noopener noreferrer" id=genLink hidden>Open result ↗</a>`+returnVideo)
  importGenerated()
@@ -34,7 +34,7 @@ $('videoQuick').onclick=async()=>{
  action('genStart',async()=>{
   const prompt=$('genPrompt').value.trim()
   if(!prompt)throw Error('Describe your shot first.')
-  if(!confirm('Send this prompt to Higgsfield for a paid 5-second generation?'))return
+  if(!confirm($('genModel').value==='veo'?'Send this prompt to fal for paid 8-second Veo generation?':'Send this prompt to Higgsfield for a paid 5-second generation?'))return
   const r=await postJSON('higgsfield',{op:'submit',prompt,model:$('genModel').value,ratio:$('genRatio').value,sound:$('genSound').checked})
   ids=[r.job,...ids].slice(0,30);list();reset()
   try{localStorage.setItem(key,JSON.stringify(ids))}catch{}
@@ -51,9 +51,18 @@ $('videoQuick').onclick=async()=>{
   report(r.status+(r.url?(r.canImport?' · Import video directly with file field empty.':' · Download the result and choose the file above.'):''))
  })
  const info=$('genInfo')
- const enabled=await account().then(a=>a.higgsfield).catch(()=>false)
- start.disabled=!enabled
- info.textContent=enabled?'Paid generation · sends prompt only.':'Generation offline. Configure HF_CREDENTIALS and project storage on the server. File import works offline.'
+ const select=$('genModel')
+ const flags=await account().catch(()=>({}))
+ if(!start.isConnected)return
+ bindVideoModels(select,start,flags)
+ info.textContent=flags.fal||flags.higgsfield?'Paid generation · sends prompt only.':'Generation offline. Configure FAL_KEY or HF_CREDENTIALS and project storage. File import works offline.'
+}
+function bindVideoModels(select,button,flags){
+ for(const option of select.options)option.disabled=!(option.value==='veo'?flags.fal:flags.higgsfield)
+ const first=Array.from(select.options).find(x=>!x.disabled)
+ if(first)select.value=first.value
+ button.disabled=!first
+
 }
 function framesHTML(paths){
  let frame=0,body='',motion=''

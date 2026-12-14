@@ -37,8 +37,8 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
  <label>Silent B-roll from vault · one per alternate shot<select multiple size=3 id=reelRoll></select></label>
  <label><input id=reelSubs type=checkbox> Add caption layers from protected SRT</label>
  <label>AE bridge JSON · insert at opening <input type=file id=reelAE accept=".json"></label>
- <p class=tip>Import linked template assets first. Generate one silent 5s cutaway from your brief. Keep this window open or resume in Kling &amp; Seedance.</p></details>
- <div class=line><select id=reelProvider aria-label="B-roll model"><option value=kling>Kling 3.0</option><option value=seedance>Seedance 2.0</option></select><button disabled id=reelGenerate>Generate B-roll</button><button disabled id=reelFetch>Check & add</button></div>
+ <p class=tip>Import linked template assets first. Generate one silent cutaway from your brief. Keep this window open or resume in AI B-roll.</p></details>
+ <div class=line><select id=reelProvider aria-label="B-roll model"><option value=kling>Kling 3.0</option><option value=seedance>Seedance 2.0</option><option value=veo>Veo 3.1 Fast · 8s</option></select><button disabled id=reelGenerate>Generate B-roll</button><button disabled id=reelFetch>Check & add</button></div>
  <p id=reelJob></p><a id=reelLink hidden target=_blank rel="noopener noreferrer">Download result ↗</a>
  <p id=reelCloud class=tip></p>
  <p>Applying replaces the main track. Independent layers stay at their original times.</p><div class=line><button id=scanSource>Find highlights</button><button disabled class=accent id=acceptHighlights>Apply cut</button></div>`)
@@ -59,7 +59,7 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
   const brief=$('reelBrief').value.trim()
   if(!brief)throw Error('Describe your cutaway in the brief first.')
   const prompt='A single continuous cinematic cutaway, no text or logos. '+brief
-  if(!confirm('Paid 5-second generation via Higgsfield. Send this prompt?\n'+prompt))return
+  if(!confirm(($('reelProvider').value==='veo'?'Paid 8-second generation via fal.':'Paid 5-second generation via Higgsfield.')+' Send this prompt?\n'+prompt))return
   const r=await postJSON('higgsfield',{op:'submit',model:$('reelProvider').value,ratio:cv.width>cv.height?'16:9':'9:16',sound:false,prompt})
   job=r.job
   try{
@@ -90,7 +90,7 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
  })
  account().then(a=>{
   if(!accept.isConnected)return
-  generate.disabled=!a.higgsfield
+  bindVideoModels($('reelProvider'),generate,a)
   vision=!!a.vision
   if(vision)model.add(new Option('OpenAI · vision','frames'))
   for(const x of a.planners||[])model.add(new Option(x.label,x.id))
@@ -337,4 +337,21 @@ async function styleReel(clips,route,brief,live){
  if(!live())throw Error('Draft changed.')
  const result=await postJSON('vision',{pictures,reference:false,prompt:brief,arc:'Chronological documentary'})
  return result.shots.map(({index,beat,...style})=>style)
+}
+
+function blenderManifest(data,clips){
+ const rows=data.v[0].map((row,i)=>({...row,volume:(clips[i].Volume??100)/100}))
+ return {...data,v:[rows],a:[rows.filter((row,i)=>row.volume>0&&data.a[0].some(x=>x.start===row.start))]}
+}
+if(typeof document!=='undefined')$('blendOut').onclick=()=>{
+ panel('Blender · editable timeline',`<p>Transfer the primary cut, source audio and shot markers. Use original 24 fps videos or stills. Grades, effects, independent layers and music stay in ATELIER.</p>
+ <p>Save both files next to your original media. Run this command in that folder with Blender installed.</p>
+ <pre style="white-space:pre-wrap">blender -b --factory-startup --python-exit-code 1 --python atelier_blender.py -- cuts.json edit.blend</pre>
+ <div class=line><button class=accent id=blendCuts>Download cuts.json</button><a href="/atelier_blender.py" download="atelier_blender.py">Download importer</a></div>`)
+ action('blendCuts',async()=>{
+  if(!p.clips.length||p.clips.some(c=>!media[c.m].file))throw Error('Use imported media only. Replace demo scenes.')
+  const manifest=blenderManifest(autoEditorTimeline(),p.clips)
+  importCuts(manifest)
+  download(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}),'cuts.json')
+ })
 }
