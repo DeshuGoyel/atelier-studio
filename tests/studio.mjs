@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','production'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','production','suite'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -65,4 +65,55 @@ test('local compare produces two reviewable timelines',()=>{
  const shots=[{seconds:4},{seconds:2}]
  const run=style=>env.sequencePlan(env.ruleDraft('warm reel',shots,style))
  assert.notEqual(run('soft')[0].n,run('pulse')[0].n)
+})
+test('scene split conserves frames and isolates sharp change',()=>{
+ const parts=env.shotRanges([0,0,200,200].map((v,i)=>({time:i,lum:[v]})),96)
+ assert.deepEqual(Array.from(parts,p=>p.n),[36,60])
+})
+test('stereo pause trim retains right channel and handles silence',()=>{
+ const a=new Float32Array(4800),b=a.slice()
+ b.fill(.9,600,1200);b.fill(.9,3000,3400)
+ assert.equal(env.speechRanges([a,b],2400,48,.1).length,2)
+ assert.equal(env.speechRanges([a],2400,48,.1).length,0)
+})
+test('director ranks with source bounds and preserves original',()=>{
+ const source=[{offset:4,n:48},{offset:9,n:96}]
+ const result=env.rankedCut(source,[{score:2,frame:4},{score:3,frame:105}],2,true)
+ assert.equal(result[0].n+result[0].offset,105)
+ assert.equal(source[1].n,96)
+})
+test('quality inspector identifies range and title issues',()=>{
+ assert.equal(env.auditFilm({clips:[{m:0,n:12,title:'short',offset:280}]},env.media).length,2)
+})
+test('key leaves foreground opaque',()=>{
+ const pixels=[0,255,0,255,255,0,0,255]
+ env.removeGreen(pixels,50)
+ assert.equal(pixels[3],0);assert.equal(pixels[7],255)
+})
+test('speed ramp integrates and highlight path is monotonic',()=>{
+ assert.equal(env.rampPosition(48,48,1,2).position,72)
+ const frames=[1,40].map(x=>({lum:Array.from({length:1296},(_,i)=>i===x?240:0)}))
+ const keys=env.followBright(frames,36,{})
+ assert.ok(keys[1].X>keys[0].X);assert.equal(keys[1].frame,35)
+})
+test('timed filler removal respects source offset',()=>{
+ const parts=env.trimWords({offset:24,n:72},[{word:'Um,',start:2,end:2.5}],['um'])
+ assert.deepEqual(Array.from(parts,x=>[x.offset,x.n]),[[24,24],[60,36]])
+})
+test('review import rejects invalid playheads and strips extra fields',()=>{
+ assert.throws(()=>env.validateNotes([{frame:10,body:'a'}],10))
+ assert.equal(env.validateNotes([{frame:0,body:'a',other:1}],10)[0].other,undefined)
+})
+test('profile learns typical pacing without reference-only rows',()=>{
+ const step=env.preferenceRecipe([{font:'Arial',steps:[{seconds:3,look:'Noir'},{seconds:1,look:'Noir'},{seconds:2,look:'Amber'}]},{steps:[{seconds:9}]}])
+ assert.equal(step.seconds,2);assert.equal(step.look,'Noir')
+})
+test('repair keeps originals and locks',()=>{
+ const project={clips:[{m:0,offset:280,n:30}],layers:[{start:0,end:9,keys:[{frame:0},{frame:8}]},{lock:true,end:40}]}
+ const result=env.repairFilm(project,env.media)
+ assert.equal(result.clips[0].n,8);assert.equal(result.layers[0].keys.length,1);assert.equal(result.layers[1].end,40);assert.equal(project.clips[0].n,30)
+})
+test('detect small translation between matched sampled frames',()=>{
+ const a=Array.from({length:1296},(_,i)=>i*i%251)
+ assert.equal(env.estimateMotion(a,[0,...a.slice(0,-1)]).dx,1)
 })

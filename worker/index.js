@@ -60,6 +60,11 @@ async function handle(req,env){
   data=JSON.parse(await new Blob(chunks).text())
   if(!data||typeof data!=='object'||Array.isArray(data))return invalid()
  }catch{return invalid()}
+ if(path==='/api/v1/recipes/validate'){
+  const {steps}=data
+  if(!Array.isArray(steps)||!steps.length||steps.length>100||!steps.every(validStep))return invalid()
+  return reply({version:1,scenes:steps.length,steps})
+ }
  if(path==='/api/plans'){
   if(!store)return disabled()
   if(data.code){
@@ -147,7 +152,7 @@ async function handle(req,env){
 export default {async fetch(req,env){try{return await handle(req,env)}catch{return reply({error:'Service unavailable or malformed input'},502)}}}
 const editFields=Object.fromEntries([
  ...Object.entries({look:['Original','Noir','Frost','Amber'],overlay:['Letterbox','None','Vignette'],motion:['Still','Rise','Fade'],transition:['Cut','Slide','Fade','Flash']}).map(([k,v])=>[k,{type:'string',enum:v}]),
- ...Object.entries({seconds:[.25,60],Push:[0,50],Exposure:[20,180],Contrast:[0,200],Saturation:[0,200],Warmth:[0,100]}).map(([k,[minimum,maximum]])=>[k,{type:'number',minimum,maximum}])
+ ...Object.entries({seconds:[.25,60],Push:[0,50],Exposure:[20,180],Contrast:[0,200],Saturation:[0,200],Warmth:[0,100],Zoom:[100,250]}).map(([k,[minimum,maximum]])=>[k,{type:'number',minimum,maximum}])
 ])
 const schema=(properties)=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
 const codeSchema={type:'string',pattern:'^[0-9a-f]{12}$'}

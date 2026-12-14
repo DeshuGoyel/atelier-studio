@@ -57,26 +57,30 @@ function once(e,evt,run){
   e.addEventListener(evt,success);e.addEventListener('error',error);run()
  })
 }
-async function videoSamples(file,num,range,report){
+async function videoSamples(file,num,range,report,startTime=0){
  const e=document.createElement('video'),url=URL.createObjectURL(file)
  e.muted=true;e.preload='auto';e.playsInline=true
  try{
   await once(e,'loadeddata',()=>e.src=url)
   if(!Number.isFinite(e.duration))throw Error('Missing duration')
-  const end=Math.min(e.duration,range||60),data=[]
+  const end=Math.min(e.duration-startTime,range||60),data=[]
   for(let i=0;i<num;i++){
    let time=end*(i+.25)/num
-   await once(e,'seeked',()=>e.currentTime=time)
+   await once(e,'seeked',()=>e.currentTime=startTime+time)
    data.push({...inspectPixels(e),time});report?.(i+1,num)
   }
   return data
  }finally{e.removeAttribute('src');e.load();URL.revokeObjectURL(url)}
 }
 function profile(frames){
- let cuts=[],last=0
+ let cuts=[],last=0,moving=0
  for(let i=1;i<frames.length;i++){
   const a=frames[i],b=frames[i-1]
   const error=a.lum.reduce((n,v,j)=>n+Math.abs(v-b.lum[j]),0)/a.lum.length
+  if(error<=42&&a.lum.length===1296){
+   const {dx,dy}=estimateMotion(b.lum,a.lum)
+   if(dx||dy)moving++
+  }
   if(error>42&&a.time-last>.45){cuts.push(a.time-last);last=a.time}
  }
  const mean=k=>frames.reduce((n,f)=>n+f[k],0)/frames.length
@@ -93,7 +97,7 @@ function profile(frames){
   }
   start=end
  }
- return {style,cuts:cuts.length,steps}
+ return {style,cuts:cuts.length,steps,moving}
 }
 function interpret(raw){
  let q=raw.toLowerCase(),o={}
@@ -122,10 +126,10 @@ function action(id,fn){
  let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
 }
 $('quick').onclick=()=>{
- panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button class=accent id=lab>Model studio</button><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button class=accent id=suite>Creative tools</button><button class=accent id=lab>Model studio</button><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
  populateModels($('engine'))
  $('sfx').checked=!!p.foley
- $("lab").onclick=modelStudio;$("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
+ $("suite").onclick=studioShelf;$("lab").onclick=modelStudio;$("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
  let proposal,stamp=0
  const invalidate=()=>{stamp++;proposal=null;$('applyEdit').disabled=true;report('')}
  for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
@@ -168,14 +172,19 @@ $('quick').onclick=()=>{
  $('applyEdit').onclick=()=>{if(!proposal)return;checkpoint();Object.assign(p,proposal);$('box').close();refresh(index);notice('Edit applied. Use Undo to restore.')}
 }
 function matchVideo(){
- panel('Match video','<p class=tip>Sample the first 60 seconds locally. Approximate brightness, contrast, warmth, saturation and large visual cuts. Camera movement can look like a cut.</p><input id=ref type=file accept="video/*"><label><input id=ordered type=checkbox> Repeat detected shot lengths and grades in order (overrides median)</label><label><input type=checkbox id=pace> Apply median shot duration</label><div class=line><button id=scan>Analyze</button><button class=accent disabled id=useLook>Apply to film</button></div>')
+ panel('Match video','<p class=tip>Sample the first 60 seconds locally. Approximate brightness, contrast, warmth, saturation and large visual cuts. Camera movement can look like a cut.</p><input id=ref type=file accept="video/*"><label><input id=ordered type=checkbox> Repeat detected shot lengths and grades in order (overrides median)</label><label><input type=checkbox id=pace> Apply median shot duration</label><div class=line><button id=keepLook disabled>Save Style DNA</button><button id=scan>Analyze</button><button class=accent disabled id=useLook>Apply to film</button></div>')
  let stats
+ action('keepLook',()=>{
+  if(!stats)throw Error('Analyze a reference first.')
+  keepRecord('studioStyles',{name:$('ref').files[0].name,steps:stats.steps.length?stats.steps:[stats.style]})
+  report('Reference saved in Brand & edit library.')
+ })
  $('ref').onchange=()=>{$('useLook').disabled=true;stats=null}
  action('scan',async()=>{
   let file=$('ref').files[0];if(!file)throw Error('Choose a video.')
   stats=profile(await videoSamples(file,180,60,(n,total)=>report('Sample '+n+' / '+total)))
   if($('ref')?.files[0]!==file)return
-  report(stats.cuts+' cut candidates · '+JSON.stringify(stats.style)+' · Shot lengths (s) '+stats.steps.map(x=>x.seconds.toFixed(2)).join(', '));$('useLook').disabled=false
+  report(stats.cuts+' cut candidates · '+stats.moving+' samples with frame shifts · '+JSON.stringify(stats.style)+' · Shot lengths (s) '+stats.steps.map(x=>x.seconds.toFixed(2)).join(', '));$('keepLook').disabled=false;$('useLook').disabled=false
  })
  action('useLook',()=>{let q=$('ordered').checked?{clips:sequencePlan(stats.steps)}:plan(stats.style,true,$('pace').checked);checkpoint();p.clips=q.clips;$('box').close();refresh()})
 }
@@ -273,7 +282,7 @@ async function openCloud(id){
  }
  const remap=n=>n<6?n:map.get(n)
  s.clips.forEach(c=>c.m=remap(c.m));s.music=remap(s.music)
- for(let l of s.layers||[])if(l.kind!=='text')l.m=remap(l.m)
+ for(let l of s.layers||[])if(l.kind==='video'||l.kind==='image')l.m=remap(l.m)
  checkpoint();p=s;refresh(0);$('box').close()
 }
 async function cloud(){
@@ -348,7 +357,9 @@ function overlayPlayer(layer){
   players.set(layer.id,player)
  }
  if(player.readyState<2)return null
- const target=((t-layer.start+(layer.sourceIn||0))/24)%player.duration
+ const ramp=rampPosition(t-layer.start,layer.end-layer.start,layer.rateIn,layer.rateOut)
+ player.playbackRate=ramp.rate
+ const target=((ramp.position+(layer.sourceIn||0))/24)%player.duration
  if(!player.seeking&&Math.abs(player.currentTime-target)>(playing?.12:.015))player.currentTime=target
  if(playing&&player.paused)player.play().catch(()=>{})
  return player

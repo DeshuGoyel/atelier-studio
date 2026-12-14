@@ -122,3 +122,9 @@ test('personal keys follow a fixed provider and cannot override endpoint or pers
  assert.equal(seen[1][0],'http://127.0.0.1:11434/v1/chat/completions')
  }finally{global.fetch=old}
 })
+test('versioned recipe validation requires auth and rejects scripts',async()=>{
+ const validate=(steps,user='abc')=>req('v1/recipes/validate',user,JSON.stringify({steps}),'POST')
+ assert.equal((await validate([{Push:5}],'')).status,401)
+ assert.equal((await validate([{command:'run'}])).status,400)
+ assert.equal((await validate([{Zoom:112,look:'Amber'}])).status,200)
+})

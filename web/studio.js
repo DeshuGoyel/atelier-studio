@@ -119,6 +119,9 @@ stop();for(let f of files){try{await load(f);if(db){let tx=db.transaction('files
 function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 function exportMovie(){
 popup('<h3>Export draft</h3><p>WebM · 24 fps target</p><p>Real-time recording takes about '+Math.ceil(duration()/24)+' seconds. Keep this tab visible. Playback speed and quality depend on your device.</p><label>Output<select id=resolution><option value=1>Draft</option><option value=1.5>HD · 1.5×</option><option value=3>Ultra HD · 3×</option></select></label><small id=dims></small><p></p><button id=render class=accent>Start export</button>')
+const issues=auditFilm(p,media),summary=document.createElement('p')
+summary.textContent=issues.length?'Review before exporting · '+issues.slice(0,5).join(' / '):'Media and timing checks passed'
+$('box').prepend(summary)
 const orig=[cv.width,cv.height];let factor=1
 function sizes(){factor=+$('resolution').value;$('dims').textContent=orig.map(v=>v*factor).join(' × ')+' · local WebM · high resolutions may drop frames'}
 $('resolution').onchange=sizes;sizes()
@@ -192,7 +195,7 @@ p=demo()
 try{db=await new Promise((yes,no)=>{let r=indexedDB.open('atelier',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>yes(r.result);r.onerror=no})
 let files=await new Promise((yes,no)=>{let r=db.transaction('files').objectStore('files').getAll();r.onsuccess=()=>yes(r.result);r.onerror=no})
 for(let file of files)await load(file)
-if(localStorage.atelier){let prev=JSON.parse(localStorage.atelier);if(prev.clips.every(c=>media[c.m])&&prev.music<media.length&&(prev.layers||[]).every(l=>l.kind==='text'||media[l.m])){if(prev.version===1&&!localStorage.atelierBackup)localStorage.atelierBackup=localStorage.atelier;p=prev}else{localStorage.atelierBackup=localStorage.atelier;notice('Missing media. Project JSON backed up locally.')}}}
+if(localStorage.atelier){let prev=JSON.parse(localStorage.atelier);if(prev.clips.every(c=>media[c.m])&&prev.music<media.length&&(prev.layers||[]).every(l=>l.kind==='text'||l.kind==='adjust'||media[l.m])){if(prev.version===1&&!localStorage.atelierBackup)localStorage.atelierBackup=localStorage.atelier;p=prev}else{localStorage.atelierBackup=localStorage.atelier;notice('Missing media. Project JSON backed up locally.')}}}
 catch{db=null;notice('Local media unavailable. Session only.')}
 $('project').value=p.title;$('ratio').value=p.ratio;refresh(0);seek(Math.min(36,selected().n-1));document.body.inert=false;loading=false
 }

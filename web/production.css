@@ -19,3 +19,13 @@
 .labGrid pre{max-height:170px;overflow:auto;font-size:11px;white-space:pre-wrap}
 #box .labGrid input,#box .labGrid select{width:100%;box-sizing:border-box;margin:5px 0}
 #routeInfo{color:#ffd29c;font-size:12px}
+#box.wide{max-height:88dvh;overflow:auto}
+#box.wide input:not([type=checkbox]),#box.wide select{max-width:100%}
+#box #libraryRows,#box #vrows{overflow-wrap:anywhere}
+@media(max-width:760px){
+ #box.wide{width:96vw;padding:16px}
+ #box.wide button{min-height:42px}
+ #box.wide .line{flex-wrap:wrap}
+ #box.wide .labGrid{grid-template-columns:1fr}
+ #box.wide textarea{font-size:16px}
+}

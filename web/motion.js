@@ -31,9 +31,19 @@ function drawLayers(){pauseLayers()
  for(const l of layers()){
   if(l.mute||t<l.start||t>=l.end)continue
   let a=sample(l,t-l.start),w=cv.width,h=cv.height
+  if(l.kind==='adjust'){
+   ctx.save();ctx.globalAlpha=a.Opacity/100
+   ctx.filter='brightness('+(l.brightness??100)+'%) saturate('+(l.saturation??100)+'%) contrast('+(l.contrast??100)+'%)'
+   ctx.drawImage(cv,0,0);ctx.restore();continue
+  }
   ctx.save();ctx.translate(w*a.X/100,h*a.Y/100);ctx.rotate(a.Rotation*Math.PI/180);ctx.globalAlpha=a.Opacity/100;ctx.scale(a.Size/100,a.Size/100)
-  const texture=l.kind==='video'?overlayPlayer(l):media[l.m]?.el
+  let texture=l.kind==='video'?overlayPlayer(l):media[l.m]?.el
   if(l.kind==='video'&&!texture){ctx.restore();continue}
+  if(l.kind!=='text'){
+   const m=media[l.m],scale=Math.min(w*.32/m.w,h*.32/m.h)
+   if(l.green)texture=maskedMedia(l,texture,m.w*scale*a.Size/100,m.h*scale*a.Size/100)
+   if(l.oval){ctx.beginPath();ctx.ellipse(0,0,m.w*scale/2,m.h*scale/2,0,0,Math.PI*2);ctx.clip()}
+  }
   if(l.spin)projectPlane(l,a,w,h,texture)
   else if(l.kind!=='text'){
    const m=media[l.m],z=Math.min(w*.32/m.w,h*.32/m.h)
@@ -47,7 +57,7 @@ function drawLayers(){pauseLayers()
 function drawLanes(strip){
  for(const l of [...layers()].reverse()){
   let tag=document.createElement('button');tag.className='track plain';tag.style.cssText='height:32px;width:115px;overflow:hidden;white-space:nowrap'
-  tag.textContent=(l.lock?'◆ ':l.mute?'○ ':'')+(l.kind==='image'?'Image ':l.kind==='video'?'Video ':'Text ')+(layers().indexOf(l)+1)
+  tag.textContent=(l.lock?'◆ ':l.mute?'○ ':'')+(l.kind==='adjust'?'Grade ':l.kind==='image'?'Image ':l.kind==='video'?'Video ':'Text ')+(layers().indexOf(l)+1)
   tag.onclick=()=>choose(l);$('names').append(tag)
   let row=document.createElement('div');row.className='track layerbar';row.style.height='32px';strip.append(row)
   let el=document.createElement('button');row.append(el);el.className='item'+(l.id===focusId?' sel':'')
@@ -89,8 +99,9 @@ function addLayer(kind,m,text){
  ;(p.layers??=[]).push(l);save();choose(l)
 }
 $('motionBtn').onclick=()=>{
- popup('<h3>New motion layer</h3><p>Layers can span multiple scenes. Drag a bar to move it or its edges to trim.</p><input id=words value="New title" maxlength=150 style="width:100%"><p><button class=accent id=makeText>Add text</button></p><hr><select id=logos></select><p><button id=makeImage>Add image or video</button></p><small>Overlay videos loop silently. Select previously imported footage or an image.</small>')
+ popup('<h3>New motion layer</h3><p>Layers can span multiple scenes. Drag a bar to move it or its edges to trim.</p><input id=words value="New title" maxlength=150 style="width:100%"><p><button class=accent id=makeText>Add text</button></p><button id=makeGrade>Add adjustment layer</button><hr><select id=logos></select><p><button id=makeImage>Add image or video</button></p><small>Overlay videos loop silently. Select previously imported footage or an image.</small>')
  media.forEach((m,i)=>{if(!m.audio)$('logos').add(new Option(m.name,i))})
+ $('makeGrade').onclick=()=>{$('box').close();addLayer('adjust',null,'Adjustment')}
  $('makeText').onclick=()=>{let s=$('words').value.trim();if(s){$('box').close();addLayer('text',null,s)}}
  $('makeImage').onclick=()=>{let m=+$('logos').value;$('box').close();addLayer(media[m].video?'video':'image',m,media[m].name)}
 }
@@ -109,9 +120,28 @@ function layerInspector(){
   for(let [id,k] of [['lt','text'],['lc','color'],['font','font']]){let input=$(id);input.value=l[k];input.onfocus=checkpoint;input.oninput=()=>{l[k]=input.value;update()}}
  }
  function append(html){area.insertAdjacentHTML('beforeend',html)}
+ if(l.kind==='adjust'){
+  for(const k of ['brightness','saturation','contrast']){
+   append('<label>'+k+'<input type=range min=0 max=200 id="adjust'+k+'"></label>')
+   const slider=$('adjust'+k);slider.value=l[k]??100;slider.onchange=()=>change(()=>l[k]=+slider.value)
+  }
+ }
+ if(l.kind==='image'||l.kind==='video'){
+  append('<label><input type=checkbox id=oval> Oval mask</label><label>Green screen · 0 off<input type=range id=green min=0 max=200></label>')
+  $('oval').checked=!!l.oval;$('oval').onchange=()=>change(()=>l.oval=!l.oval)
+  $('green').value=l.green||0;$('green').onchange=()=>change(()=>l.green=+$('green').value)
+ }
+ append('<button id=tracking>Track highlights</button><small>Replaces motion keys with the brightest area of the underlying video.</small>')
+ $('tracking').hidden=l.kind==='adjust';$('tracking').nextElementSibling.hidden=l.kind==='adjust'
+ $('tracking').onclick=()=>trackLight(l)
  append('<strong>Timing · frames</strong><label class=row>Start <input id=ls type=number> End <input id=le type=number></label><h4>Motion · '+(within?'frame '+f:'outside layer')+'</h4><div class=row><button id=key>◆ Set key</button><button id=delkey>Remove key</button></div><div class=row id=marks></div><select id=ease><option>Smooth</option><option>Linear</option><option>Hold</option><option>Bézier</option></select>')
  if(l.kind==='video'){
   append('<label>Source in · frames <input id=sourceIn type=number min=0></label><small>Looping · audio muted</small>')
+  append('<label>Speed ramp · start ×<input id=rateIn type=number min=.25 max=4 step=.25></label><label>End ×<input id=rateOut type=number min=.25 max=4 step=.25></label>')
+  for(const field of ['rateIn','rateOut']){
+   $(field).value=l[field]??1
+   $(field).onchange=()=>change(()=>l[field]=clamp(+$(field).value,.25,4))
+  }
   $('sourceIn').value=l.sourceIn||0;$('sourceIn').onchange=()=>change(()=>l.sourceIn=clamp(Math.round(+$('sourceIn').value),0,Math.floor(media[l.m].el.duration*24)-1))
  }
  $('ls').value=l.start;$('le').value=l.end
@@ -122,16 +152,18 @@ function layerInspector(){
  $('delkey').disabled=!within||l.keys.length===1||!l.keys.some(k=>k.frame===f)
  $('delkey').onclick=()=>change(()=>l.keys=l.keys.filter(k=>k.frame!==f))
  if(l.ease==='Bézier'){
-  let inp=document.createElement('input');inp.style.width='100%';inp.value=(l.curve||[.16,1,.3,1]).join(', ');inp.setAttribute('aria-label','Curve coordinates');append('<small>x1, y1, x2, y2 · 0 to 1</small>');area.append(inp)
+  let inp=document.createElement('input');inp.style.width='100%';inp.value=(l.curve||[.16,1,.3,1]).join(', ');inp.setAttribute('aria-label','Curve coordinates');append('<small>x1, y1, x2, y2 · 0 to 1</small>');area.append(inp);curveEditor(area,l,inp)
   inp.onchange=()=>{let v=inp.value.split(',').map(Number);if(v.length!==4||v.some(x=>!Number.isFinite(x)||x<0||x>1)){notice('Use four numbers from 0 to 1');layerInspector()}else change(()=>l.curve=v)}
  }
  for(let k of l.keys){let b=document.createElement('button');b.textContent='◆ '+k.frame;b.disabled=l.start+k.frame>=Math.min(l.end,duration());if(k.frame===f)b.className='accent';b.onclick=()=>choose(l,l.start+k.frame);$('marks').append(b)}
  for(let [k,[min,max]] of Object.entries(limits)){
+  if(l.kind==='adjust'&&k!=='Opacity')continue
   let label=document.createElement('label');label.innerHTML=k+'<output>'+Math.round(cur[k])+'</output><input aria-label="'+k+'" type=range min='+min+' max='+max+' value='+Math.round(cur[k])+'>';area.append(label)
   let s=label.lastChild;s.disabled=!within;s.onpointerdown=checkpoint;s.onkeydown=checkpoint
   s.oninput=()=>{put()[k]=+s.value;label.firstElementChild.value=s.value;update()};s.onchange=layerInspector
  }
  append('<small>Sliders add keys automatically. Frames are relative to the layer start.</small><hr><button id=spin>Toggle Y spin</button><button id=top>Bring to front</button> <button id=drop>Delete layer</button>')
+ $('spin').hidden=l.kind==='adjust'
  $('spin').onclick=()=>change(()=>l.spin=!l.spin);$('top').onclick=()=>change(()=>{p.layers=p.layers.filter(x=>x!==l);p.layers.push(l)})
  $('drop').onclick=()=>change(()=>{p.layers=p.layers.filter(x=>x!==l);focusId=null})
 }
