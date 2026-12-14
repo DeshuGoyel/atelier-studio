@@ -24,26 +24,44 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
  panel('ATELIER Director · Highlights',`<p class=tip>Choose one video. The local editor compares exposure and detail across chapters, keeps the original order and trims weaker sections. Cuts may interrupt speech. No upload or API charge.</p>
  <select id=sourceHighlight></select><div class=line><label>Output seconds <input id=cutLength type=number min=1 max=120 value=15></label>
  <select id=cutPace><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select></div>
+ <label><input id=quietEdges type=checkbox> Prefer quieter cut points (up to 10 minutes)</label>
+ <label>Protect dialogue · optional original SRT <input id=cueGuard type=file accept=".srt"></label>
+ <p class=tip>Adjust cuts by up to 0.5s. SRT blocks cuts inside cues. Quiet audio alone cannot identify words.</p>
  <p>Applying replaces the main track. Independent layers stay at their original times.</p><div class=line><button id=scanSource>Find highlights</button><button disabled class=accent id=acceptHighlights>Apply cut</button></div>`)
  const source=$('sourceHighlight'),accept=$('acceptHighlights')
  media.forEach((m,i)=>{if(m.video&&m.file)source.add(new Option(m.name,i,false,i===selected()?.m))})
  if(!source.options.length){report('Import a video first.');$('scanSource').disabled=true;return}
  let rev=0,proposal
- for(const el of [source,$('cutLength'),$('cutPace')])el.oninput=()=>{rev++;accept.disabled=true}
+ for(const el of [source,$('cutLength'),$('cutPace'),$('quietEdges'),$('cueGuard')])el.oninput=()=>{rev++;accept.disabled=true}
  action('scanSource',async()=>{
   const version=++rev,m=+source.value,v=media[m],seconds=v.el.duration,target=Number($('cutLength').value)*24,pace=+$('cutPace').value
   accept.disabled=true
   if(!Number.isFinite(seconds)||target>seconds*24||target<24||target>2880||!Number.isInteger(target))throw Error('Choose 1–120 seconds within your footage.')
   if(layers().some(l=>l.lock&&l.end>target))throw Error('A locked layer extends past the new end.')
   const started=performance.now()
+  const guard=$('cueGuard').files[0]
+  if(guard?.size>1000000)throw Error('Choose an SRT under 1 MB.')
+  const cues=guard?parseSourceSrt(await guard.text()):[]
+  if(guard&&!cues.some(c=>c.start<seconds))throw Error('Subtitle times fall outside this video.')
+  let pcm
+  if($('quietEdges').checked){
+   if(seconds>600||v.file.size>200000000)throw Error('Quiet cut analysis supports up to 10 minutes and 200 MB.')
+   report('Analysing audio locally…')
+   try{
+    const decoded=await new OfflineAudioContext(1,1,16000).decodeAudioData(await v.file.arrayBuffer())
+    pcm=decoded.getChannelData(0)
+   }catch{throw Error('Cannot decode audio. Disable quiet cuts or use an MP4 with AAC audio.')}
+  }
+  if(version!==rev||accept!==$('acceptHighlights'))return
   const samples=await videoSamples(v.file,Math.min(240,Math.ceil(seconds*3)),seconds,(i,n)=>{
    if(version!==rev||accept!==$('acceptHighlights'))throw Error('Scan stopped.')
    report('Checking frame '+i+' / '+n)
   })
   if(version!==rev||accept!==$('acceptHighlights'))return
-  const rows=selectHighlights(samples,Math.floor(seconds*24),target,pace)
+  let rows=selectHighlights(samples,Math.floor(seconds*24),target,pace)
+  if(pcm||guard)rows=protectDialogue(rows,Math.floor(seconds*24),pcm,cues)
   proposal=rows.map(({offset,n})=>({...clip(m),offset,n,Push:0}))
-  report(rows.length+' shots · '+target/24+'s · analysed in '+((performance.now()-started)/1000).toFixed(1)+'s\n'+rows.map(r=>(r.offset/24).toFixed(2)+'s → '+((r.offset+r.n)/24).toFixed(2)+'s').join('\n'))
+  report((guard?'SRT protected · ':'')+(pcm?'Quiet cuts · ':'')+rows.length+' shots · '+target/24+'s · analysed in '+((performance.now()-started)/1000).toFixed(1)+'s\n'+rows.map(r=>(r.offset/24).toFixed(2)+'s → '+((r.offset+r.n)/24).toFixed(2)+'s').join('\n'))
   accept.disabled=false
  })
  accept.onclick=()=>{checkpoint();p.clips=proposal;t=0;$('box').close();refresh(0)}
@@ -131,4 +149,49 @@ function parseSourceSrt(text){
   if(end<=start||!text||text.length>500)throw Error('Check cue length and end time.')
   return {start,end,text}
  })
+}
+
+// Relative audio energy around a 24 fps edit boundary, in dBFS.
+function boundaryLevel(pcm,frame){
+ const center=Math.round(frame*16000/24)
+ const lo=Math.max(0,center-800),hi=Math.min(pcm.length,center+800)
+ if(lo>=hi)return 0
+ let power=0
+ for(let i=lo;i<hi;i++)power+=pcm[i]*pcm[i]
+ return Math.max(-80,10*Math.log10(power/(hi-lo)))
+}
+function protectDialogue(rows,frames,pcm,cues=[]){
+ const cache=new Map()
+ function cost(f){
+  if(f===0||f===frames)return 0
+  if(!cache.has(f)){
+   const inside=cues.some(c=>f>Math.floor(c.start*24)&&f<Math.ceil(c.end*24))
+   cache.set(f,inside?Infinity:pcm?80+boundaryLevel(pcm,f):0)
+  }
+  return cache.get(f)
+ }
+ let prev=[{end:0,score:0,path:[]}]
+ for(const row of rows){
+  const next=[]
+  for(let a=Math.max(0,row.offset-12);a<=Math.min(frames-row.n,row.offset+12);a++){
+   const end=a+row.n
+   let best=Infinity,from
+   for(const prior of prev){
+    if(prior.end>a)continue
+    const score=prior.score+Math.abs(a-row.offset)*.75+(a===prior.end?0:cost(prior.end)+cost(a))
+    if(score<best){best=score;from=prior}
+   }
+   if(from)next.push({end,score:best,path:[...from.path,{...row,offset:a}]})
+  }
+  prev=next
+ }
+ const winner=prev.filter(x=>Number.isFinite(cost(x.end))).sort((a,b)=>a.score+cost(a.end)-b.score-cost(b.end))[0]
+ if(!winner)throw Error('No cut can protect these subtitle timings within ±0.5s. Try a different length or pace.')
+ const merged=[]
+ for(const r of winner.path){
+  const last=merged.at(-1)
+  if(last&&last.offset+last.n===r.offset)last.n+=r.n
+  else merged.push({...r})
+ }
+ return merged
 }

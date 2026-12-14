@@ -15,7 +15,20 @@ for(let k=0;k<raw.length;k+=1296){
  const a=raw.subarray(k,k+1296),mean=a.reduce((t,x)=>t+x,0)/a.length
  samples.push({time:(samples.length+.5)/fps,score:Math.sqrt(a.reduce((t,x)=>t+(x-mean)**2,0)/a.length)+a.reduce((t,x,i)=>t+(i%48?Math.abs(x-a[i-1]):0),0)/a.length-.55*Math.abs(mean-120)})
 }
-const rows=ctx.selectHighlights(samples,Math.floor(duration*24),Number(seconds)*24,48)
+let rows=ctx.selectHighlights(samples,Math.floor(duration*24),Number(seconds)*24,48)
+let edges
+if(process.argv.includes('--quiet')){
+ if(!audio||duration>600)throw Error('Quiet mode needs audio and a source up to ten minutes.')
+ const bytes=execFileSync('ffmpeg',['-v','error','-i',resolve(input),'-ac','1','-ar','16000','-f','f32le','-'],{maxBuffer:40000000})
+ const pcm=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4)
+ const edgeStats=list=>{
+  const cuts=list.flatMap(r=>[r.offset,r.offset+r.n]).filter(f=>f>0&&f<Math.floor(duration*24))
+  return {boundaries:cuts.length,meanDbfs:cuts.length?cuts.reduce((s,f)=>s+ctx.boundaryLevel(pcm,f),0)/cuts.length:null}
+ }
+ const before=edgeStats(rows)
+ rows=ctx.protectDialogue(rows,Math.floor(duration*24),pcm)
+ edges={before,after:edgeStats(rows)}
+}
 const filters=[],labels=[]
 for(const [i,r] of rows.entries()){
  const trim='trim=start='+r.offset/24+':duration='+r.n/24
@@ -27,6 +40,6 @@ filters.push(labels.join('')+'concat=n='+rows.length+':v=1:a='+Number(audio)+'[v
 execFileSync('ffmpeg',['-n','-v','error','-i',resolve(input),'-filter_complex',filters.join(';'),'-map','[v]',...audio?['-map','[a]']:[],'-r','24','-c:v','libx264','-preset','veryfast','-crf','18','-c:a','aac',resolve(out)])
 const elapsed=(performance.now()-started)/1000,result=probe(out)
 if(Math.abs(Number(result.find(s=>s.codec_type==='video').duration)-Number(seconds))>.09||audio&&!result.some(s=>s.codec_type==='audio'))throw Error('Output verification failed')
-const report={duration,seconds:Number(seconds),elapsed,shots:rows.length,audio,rows}
+const report={duration,seconds:Number(seconds),elapsed,shots:rows.length,audio,edges,rows}
 writeFileSync(out+'.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)

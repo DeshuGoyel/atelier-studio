@@ -193,3 +193,16 @@ test('SRT handles Hindi, CRLF and invalid times',()=>{
  assert.equal(cue.start,1.5);assert.equal(cue.text,'नमस्ते')
  assert.throws(()=>env.parseSourceSrt('00:00:02,000 --> 00:00:01,500\nHi'))
 })
+test('quiet edits keep duration and source order and avoid loud boundaries',()=>{
+ const pcm=new Float32Array(160000).fill(.8)
+ for(const f of [18,42,66,90])pcm.fill(0,Math.round(f*16000/24)-810,Math.round(f*16000/24)+810)
+ const result=env.protectDialogue([{start:0,offset:24,n:24},{start:24,offset:72,n:24}],240,pcm)
+ assert.deepEqual(Array.from(result,x=>x.offset),[18,66])
+ assert.equal(result.reduce((t,r)=>t+r.n,0),48)
+})
+test('cue guard refuses impossible cuts and allows uninterrupted speech',()=>{
+ const cues=[{start:0,end:4}]
+ assert.throws(()=>env.protectDialogue([{start:0,offset:24,n:24}],120,null,cues))
+ const out=env.protectDialogue([{start:0,offset:0,n:48},{start:48,offset:48,n:48}],120,null,cues)
+ assert.equal(out.length,1);assert.equal(out[0].n,96)
+})
