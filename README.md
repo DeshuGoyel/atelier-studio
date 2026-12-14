@@ -32,3 +32,6 @@ Match video can repeat ordered grades and lengths for up to 100 completed shot i
 ### Service boundaries
 VIDEO_URL must be a trusted HTTPS POST endpoint accepting JSON prompt and seconds (4), with bearer VIDEO_SECRET. Return video/mp4 with Content-Length up to 50 MB within 90 seconds. This adapter requires an external video model. RENDER_URL is a separate transcode service.
 REQUIRE_SUBSCRIPTION=1 gates direct, broll, video and render against the current Stripe customer, price and active/trialing state on each request. Leave disabled for private local testing. Checkout return registration still requires the billing screen. Before commercial launch add webhook reconciliation, provider quotas, job retries, abuse monitoring, deletion and recovery checks, and independent review. Never expose the development server as an authenticated deployment.
+
+### ChatGPT connection
+Auto edit → ChatGPT → Create code. Keep the dialog open and use the generated prompt with your private ATELIER plugin in ChatGPT. Load draft and review in the editor. Codes expire after one hour. Only shot types, durations and recipe settings are stored for this workflow. Expiration blocks access but does not purge records. The ChatGPT plugin and server-side OpenAI API are independent. The optional API planner defaults to gpt-5.4-mini via TEXT_MODEL and requires OPENAI_API_KEY.

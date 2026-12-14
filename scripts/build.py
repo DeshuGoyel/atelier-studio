@@ -14,6 +14,6 @@ with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED) as z:
    if name=='web':files['/'+f.name]=base64.b64encode(f.read_bytes()).decode()
  for name in ['package.json','README.md','.gitmodules','.gitignore']:
   if (root/name).exists():z.write(root/name,name)
- z.writestr('.openai/hosting.json',json.dumps(dict(project_id="replace-with-your-own-private-site-id",r2="PROJECTS")))
+ z.writestr('.openai/hosting.json',json.dumps(dict(project_id="replace-with-your-own-private-site-id",r2="PROJECTS",capabilities=["mcp"])))
 files['/atelier-source.zip']=base64.b64encode(archive.getvalue()).decode()
 (out/'server/index.js').write_text('const assets='+json.dumps(files)+';\n'+(root/'worker/index.js').read_text())

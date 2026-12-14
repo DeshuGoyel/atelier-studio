@@ -10,6 +10,7 @@ async function stripe(env,route,params){
 }
 async function handle(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method
+ if(path==='/mcp')return await studioRPC(req,env)
  if(!path.startsWith('/api/')){
   const file=path==='/'?'/index.html':path
   if(!Object.hasOwn(assets,file))return new Response('Not found',{status:404})
@@ -59,6 +60,21 @@ async function handle(req,env){
   data=JSON.parse(await new Blob(chunks).text())
   if(!data||typeof data!=='object'||Array.isArray(data))return invalid()
  }catch{return invalid()}
+ if(path==='/api/plans'){
+  if(!store)return disabled()
+  if(data.code){
+   if(typeof data.code!=='string'||!/^[a-f0-9]{12}$/.test(data.code))return invalid()
+   const obj=await store.get(prefix+'plans/'+data.code)
+   if(!obj)return invalid()
+   const plan=JSON.parse(await obj.text())
+   if(plan.expires<=Date.now())return reply({error:'Start a fresh ChatGPT session.'},410)
+   return reply({steps:plan.steps||null})
+  }
+  if(!Array.isArray(data.shots)||!data.shots.length||data.shots.length>100||data.shots.some(x=>!x||!['video','still'].includes(x.type)||!Number.isFinite(x.seconds)||x.seconds<=0||x.seconds>36000))return invalid()
+  const code=crypto.randomUUID().replaceAll('-','').slice(0,12)
+  await store.put(prefix+'plans/'+code,JSON.stringify({expires:Date.now()+3600000,shots:data.shots.map(({type,seconds})=>({type,seconds}))}))
+  return reply({code})
+ }
  if(['/api/render','/api/video','/api/direct','/api/broll'].includes(path)&&env.REQUIRE_SUBSCRIPTION==='1'){
   if(!paid||!store)return disabled()
   const record=await store.get(prefix+'billing')
@@ -107,7 +123,7 @@ async function handle(req,env){
  if(!['/api/direct','/api/broll'].includes(path)||!ai)return disabled()
  if(typeof data.prompt!=='string'||!data.prompt.trim()||data.prompt.length>1600)return invalid()
  const img=path.endsWith('broll')
- let body=img?{model:env.IMAGE_MODEL||'gpt-image-1',prompt:data.prompt,size:'1536x1024',n:1}:{model:env.TEXT_MODEL||'gpt-4.1-mini',store:false,instructions:'Translate the editing request to a single raw JSON object. Use only these optional properties: look Original/Amber/Noir/Frost, transition Fade/Slide/Cut/Flash, motion Rise/Fade/Still, overlay Letterbox/None/Vignette, seconds number 0.25 to 60 per shot, Push number 0 to 50, Exposure Contrast Saturation 20 to 180. Do not include markdown.',input:data.prompt}
+ let body=img?{model:env.IMAGE_MODEL||'gpt-image-1',prompt:data.prompt,size:'1536x1024',n:1}:{model:env.TEXT_MODEL||'gpt-5.4-mini',store:false,instructions:'Translate the editing request to a single raw JSON object. Use only these optional properties: look Original/Amber/Noir/Frost, transition Fade/Slide/Cut/Flash, motion Rise/Fade/Still, overlay Letterbox/None/Vignette, seconds number 0.25 to 60 per shot, Push number 0 to 50, Exposure Contrast Saturation 20 to 180. Do not include markdown.',input:data.prompt}
  if(!img&&data.shots!==undefined){
   if(!Array.isArray(data.shots)||!data.shots.length||data.shots.length>100||data.shots.some(x=>!x||!['video','still'].includes(x.type)||!Number.isFinite(x.seconds)||x.seconds<=0||x.seconds>36000))return invalid()
   body.instructions=body.instructions.replace('a single raw JSON object','a raw JSON array of exactly '+data.shots.length+' edit objects in order, one per input shot. Vary pace, framing and grade to support the brief')
@@ -119,3 +135,41 @@ async function handle(req,env){
  return reply(img?{image:result.data[0].b64_json}:{recipe:result.output.flatMap(x=>x.content||[]).find(y=>y.type==='output_text').text})
 }
 export default {async fetch(req,env){try{return await handle(req,env)}catch{return reply({error:'Service unavailable or malformed input'},502)}}}
+const editFields=Object.fromEntries([
+ ...Object.entries({look:['Original','Noir','Frost','Amber'],overlay:['Letterbox','None','Vignette'],motion:['Still','Rise','Fade'],transition:['Cut','Slide','Fade','Flash']}).map(([k,v])=>[k,{type:'string',enum:v}]),
+ ...Object.entries({seconds:[.25,60],Push:[0,50],Exposure:[20,180],Contrast:[0,200],Saturation:[0,200],Warmth:[0,100]}).map(([k,[minimum,maximum]])=>[k,{type:'number',minimum,maximum}])
+])
+const schema=(properties)=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
+const codeSchema={type:'string',pattern:'^[0-9a-f]{12}$'}
+const studioTools=[
+ {name:'read_timeline',description:'Read ATELIER scene types and durations for a code from Auto edit > ChatGPT. No footage or filenames.',annotations:{readOnlyHint:true},inputSchema:schema({code:codeSchema})},
+ {name:'propose_cut',description:'Save a reviewable ATELIER draft for a timeline code. Send one edit per shot in order. Never changes the film. Replaces the previous draft for this code.',inputSchema:schema({code:codeSchema,steps:{type:'array',minItems:1,maxItems:100,items:{type:'object',properties:editFields,additionalProperties:false,minProperties:1}}})}
+]
+function validStep(step){
+ return step&&typeof step==='object'&&!Array.isArray(step)&&Object.keys(step).length>0&&Object.entries(step).every(([k,v])=>{
+  if(!Object.hasOwn(editFields,k))return false
+  const s=editFields[k]
+  return s.enum?s.enum.includes(v):Number.isFinite(v)&&v>=s.minimum&&v<=s.maximum
+ })
+}
+async function studioRPC(req,env){
+ if(req.method!=='POST')return new Response(null,{status:405})
+ if(Number(req.headers.get('content-length'))>50000)return invalid()
+ const {id,method,params}=await req.json()
+ const send=result=>reply({jsonrpc:'2.0',id,result})
+ if(method==='server/discover')return send({supportedVersions:['2026-07-28'],capabilities:{tools:{}}})
+ if(method==='tools/list')return send({tools:studioTools})
+ if(method!=='tools/call')return reply({jsonrpc:'2.0',id,error:{code:-32601,message:'Method not found'}})
+ const answer=(value,isError=false)=>send({isError,content:[{type:'text',text:JSON.stringify(value)}]})
+ const user=req.headers.get('oai-authenticated-user-id'),{code,steps}=params?.arguments||{}
+ if(!user||!env.PROJECTS||typeof code!=='string'||!/^[a-f0-9]{12}$/.test(code))return answer('Sign in and supply an editor code.',true)
+ const key=await digest(user)+'/plans/'+code
+ const obj=await env.PROJECTS.get(key)
+ if(!obj)return answer('No timeline for this account and code.',true)
+ const plan=JSON.parse(await obj.text())
+ if(plan.expires<=Date.now())return answer('Code expired. Create a new code.',true)
+ if(params.name==='read_timeline')return answer({shots:plan.shots})
+ if(params.name!=='propose_cut'||!Array.isArray(steps)||steps.length!==plan.shots.length||!steps.every(validStep))return answer('Supply one valid edit per scene.',true)
+ await env.PROJECTS.put(key,JSON.stringify({...plan,steps}))
+ return answer('Draft saved. Choose Load draft in ATELIER and review before applying.')
+}

@@ -122,9 +122,9 @@ function action(id,fn){
  let b=$(id);b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){report(e.message)}finally{b.disabled=false}}
 }
 $('quick').onclick=()=>{
- panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option><option>AI · send brief only</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
+ panel('Auto edit','<p class=tip>Build a cut from the current timeline. Local analysis samples visual detail and exposure. Your clips stay in order.</p><div class=tools><button id=chatPlan>ChatGPT</button><button id=sequence>Run sequence</button><button id=skills>Skill library</button><button id=reference>Match video</button><button id=broll>Generate B-roll</button><button id=exchange>Auto-Editor</button><button id=importPack>Asset pack</button></div><textarea id=brief rows=2 placeholder="Try fast warm reel, 2 sec per scene, fade">Cinematic warm film, 3 seconds per scene</textarea><div class=line><select id=engine><option>Local commands</option><option>AI · send brief only</option></select><select id=target><option>Whole film</option><option>Selected scene</option></select></div><label><input id=minute type=checkbox> Fit full film to 60 seconds · uses available source ranges</label><label><input id=pick type=checkbox> Find a clear opening frame in each video · replaces source trims</label><label><input id=beats type=checkbox> Align cuts to music accents · ±8 frames</label><label><input id=sfx type=checkbox> Synthesized sound cues on cuts · whole film</label><div class=line><select id=styleFX><option>Keep effects</option><option>Film</option><option>Prism</option><option>Dust</option><option>None</option></select><button class=accent id=prepare>Build proposal</button><button disabled id=applyEdit>Apply cut</button></div>')
  $('sfx').checked=!!p.foley
- $("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
+ $("chatPlan").onclick=chatPlan;$("sequence").onclick=runSequence;$("exchange").onclick=cuts;$("skills").onclick=skillBrowser;$('reference').onclick=matchVideo;$('broll').onclick=broll;$('importPack').onclick=importPack
  let proposal,stamp=0
  const invalidate=()=>{stamp++;proposal=null;$('applyEdit').disabled=true;report('')}
  for(let x of $('box').querySelectorAll('textarea,select,input'))x.oninput=invalidate
@@ -451,10 +451,10 @@ function sequencePlan(steps,source=p.clips){
  if(layers().some(l=>l.lock&&l.end>total))throw Error('A locked layer extends beyond this edit.')
  return clips
 }
-function runSequence(){
+function runSequence(prefill){
  panel('Run a shot sequence','<p class=tip>Each JSON recipe controls one scene. The list repeats across the timeline. Only approved editor fields run locally.</p><textarea id=shotBrief rows=2 placeholder="Start energetic, slow down for the final reveal"></textarea><button id=shotAI disabled>AI planner offline</button><p class=tip>AI uses your brief and each clip’s type and duration. No files or filenames are sent. Provider charges may apply.</p><input id=seqFile type=file accept=".json,.md"><textarea id=steps rows=7></textarea><button id=reviewSteps>Review sequence</button><button id=commitSteps disabled>Apply sequence</button>')
  const box=$('steps'),ok=$('commitSteps')
- box.value=JSON.stringify([{seconds:1.5,look:'Amber',Push:12},{seconds:3,look:'Original',Push:3}],null,2)
+ box.value=JSON.stringify(Array.isArray(prefill)?prefill:[{seconds:1.5,look:'Amber',Push:12},{seconds:3,look:'Original',Push:3}],null,2)
  let draft
  const planner=$('shotAI')
  account().then(a=>{if(a.ai){planner.disabled=false;planner.textContent='Draft with AI'}}).catch(()=>{})
@@ -498,4 +498,27 @@ function dust(f,w,h){
   ctx.beginPath();ctx.arc(x,y,w*.005/z,0,Math.PI*2);ctx.fill()
  }
  ctx.restore()
+}
+function chatPlan(){
+ panel('Edit with ChatGPT','<p class=tip>Share shot types and durations only with your private workspace. Codes expire in one hour. Keep this dialog open while using the ATELIER plugin in ChatGPT.</p><button id=startChat>Create code</button><textarea readonly rows=5 id=chatPrompt></textarea><button disabled id=getChat>Load draft</button>')
+ let code,original
+ const prompt=$('chatPrompt'),loadDraft=$('getChat')
+ action('startChat',async()=>{
+  loadDraft.disabled=true
+  if(p.clips.length>100)throw Error('Use up to 100 scenes.')
+  original=JSON.stringify(p.clips)
+  const shots=p.clips.map(c=>({type:media[c.m].video?'video':'still',seconds:c.n/24}))
+  code=(await (await api('plans',{shots})).json()).code
+  prompt.value='Use ATELIER read_timeline with code '+code+', then propose_cut for a warm cinematic reel with a fast opening and a slower ending. Keep all shots in order.'
+  loadDraft.disabled=false
+  report('Copy the prompt into ChatGPT. Change the creative brief as needed.')
+ })
+ action('getChat',async()=>{
+  const {steps}=await (await api('plans',{code})).json()
+  if(!steps)throw Error('No draft yet. Ask ChatGPT to save a proposal.')
+  if(!prompt.isConnected)return
+  if(original!==JSON.stringify(p.clips))throw Error('Timeline changed. Create a new code.')
+  sequencePlan(steps)
+  runSequence(steps);$('reviewSteps').click()
+ })
 }

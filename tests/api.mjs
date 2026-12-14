@@ -66,3 +66,21 @@ test('AI sequence sends only approved shot data',async()=>{
  assert.deepEqual(payload.shots,[{type:'still',seconds:3}])
  }finally{global.fetch=old}
 })
+test('ChatGPT draft stays private, excludes filenames, validates edits and expires',async()=>{
+ const db=new Map(),services={PROJECTS:{put:async(k,v)=>db.set(k,v),get:async k=>db.has(k)?new Response(db.get(k)):null}}
+ async function send(path,body,user='owner'){
+  const r=await app.fetch(new Request(host+path,{method:'POST',headers:{origin:host,'x-studio':'1','oai-authenticated-user-id':user},body:JSON.stringify(body)}),services)
+  return r.json()
+ }
+ const {code}=await send('/api/plans',{shots:[{type:'video',seconds:4,name:'private.mp4'}]})
+ const call=(name,steps,user)=>send('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{code,steps}}},user)
+ assert.equal((await call('read_timeline',undefined,'other')).result.isError,true)
+ assert.deepEqual(JSON.parse((await call('read_timeline')).result.content[0].text),{shots:[{type:'video',seconds:4}]})
+ assert.equal((await call('propose_cut',[{script:'run'}])).result.isError,true)
+ const steps=[{seconds:2,look:'Amber'}]
+ assert.equal((await call('propose_cut',steps)).result.isError,false)
+ assert.deepEqual((await send('/api/plans',{code})).steps,steps)
+ const [key]=db.keys()
+ db.set(key,JSON.stringify({expires:1}))
+ assert.equal((await call('read_timeline')).result.isError,true)
+})
