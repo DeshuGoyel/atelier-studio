@@ -411,3 +411,34 @@ test('quiet points respect adjacent trims and preserve length',()=>{
  env.quietInPoints(rows,{m:0,frames:96},pcm)
  assert.equal(rows[0].offset,30);assert.ok(rows[1].offset>=54)
 })
+test('director finds complete Hindi brief matches without crossing another trim',()=>{
+ const items=[{m:0,frames:240,samples:Array.from({length:10},(_,i)=>({time:i+.25,score:40,light:125}))}]
+ const rows=[{m:0,n:48,offset:0},{m:0,n:48,offset:144}]
+ const cues=[{text:'खुला आंगन',start:3,end:4.5}]
+ const report=env.reviewTrims(rows,items,cues,'आंगन',true)
+ assert.equal(report.hits,1);assert.equal(report.partial,0)
+ assert.ok(rows[0].offset+48<=rows[1].offset)
+ const before=JSON.stringify(rows)
+ env.reviewTrims(rows,items,cues,'garden',false)
+ assert.equal(JSON.stringify(rows),before)
+})
+test('exposure repair replaces dark frames and preserves duration',()=>{
+ const items=[{m:1,frames:96,samples:[{time:.5,light:8,score:5},{time:2.5,light:120,score:40}]}]
+ const rows=[{m:1,n:24,offset:0}]
+ assert.equal(env.reviewTrims(rows,items,[],'',false).dark,1)
+ assert.equal(env.reviewTrims(rows,items,[],'',true).changes,1)
+ assert.equal(rows[0].n,24);assert.equal(rows[0].offset,48)
+})
+test('music matcher rejects silence and favours steady audio for warmth',()=>{
+ const steady=new Float32Array(16000).fill(.2)
+ const pulse=steady.map((v,i)=>i%2400<800?0:v)
+ assert.equal(env.trackFit(new Float32Array(800),'energy',1),-Infinity)
+ assert.ok(env.trackFit(steady,'warm',1)>env.trackFit(pulse,'warm',1))
+ assert.ok(env.trackFit(steady,'energy',1)<env.trackFit(pulse,'energy',1))
+})
+test('mood accents preserve offsets and duration',()=>{
+ const shots=[0,1,2].map(i=>({offset:i*48,n:48,transition:'Cut'}))
+ const out=env.moodEffects(shots,'energy')
+ assert.equal(out[1].fx,'Prism');assert.equal(out[1].offset,48);assert.equal(out[1].n,48)
+ assert.equal(env.moodEffects(shots,'warm')[2].transition,'Fade')
+})
