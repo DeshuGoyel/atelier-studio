@@ -139,6 +139,14 @@ function layerInspector(){
  if(l.kind==='text'){
   append('<button id=hideText>Animate foreground mask</button><small>Hide text inside a screen-space polygon. Save keys as the subject moves.</small>')
   $('hideText').onclick=()=>mattePanel(l)
+  if(l.matte?.length){
+   append('<button id=followMask>Track mask forward</button><small>From a saved key to the next manual key or cut. Moving the playhead cancels tracking.</small>')
+   $('followMask').onclick=async e=>{
+    const button=e.currentTarget
+    button.disabled=true
+    try{await followForeground(l)}finally{button.disabled=false}
+   }
+  }
  }
  if(l.kind==='image'||l.kind==='video'){
   append('<button id=shapeTool>Animate polygon mask</button><label><input type=checkbox id=oval> Oval mask</label><label>Green screen · 0 off<input type=range id=green min=0 max=200></label>')

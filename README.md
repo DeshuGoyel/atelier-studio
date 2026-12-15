@@ -355,3 +355,9 @@ Place a text layer inside one video shot and use Track from layer centre, or ani
 Select an unlocked text layer, move the playhead inside its range and choose Animate foreground mask. Drag the outline around the foreground subject. Add vertices before saving the first key. Save more keys as the subject moves. ATELIER interpolates matching vertices in screen space and hides the lettering inside the outline. Avoid crossing edges.
 
 The Blender tracked title export includes the contour as an animated Cycles holdout. Re-download the importer for this feature. The holdout also hides the title backing and disables motion blur for the masked title scene. This workflow needs a hand-drawn outline and does not estimate scene depth.
+
+### Track a foreground mask forward
+
+On a text layer over an imported video, save a foreground polygon around a textured subject. With the playhead still on that key, choose Track mask forward. The editor samples the video locally, checks motion in both directions and moves the polygon where enough interior patches agree. It stops at a cut, the next manual key, the end of the layer or a loss of confidence. Moving away during analysis cancels the run. Undo restores the previous mask.
+
+Review generated keys before export. The outline translates as a unit. Fast movement, repeated patterns, low texture, changes in shape and camera zoom can cause drift. Save a corrected mask at a later frame to restart there. This feature does not infer the initial silhouette or depth.

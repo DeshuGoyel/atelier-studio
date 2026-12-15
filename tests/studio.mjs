@@ -801,3 +801,18 @@ test('Tracked lettering exports foreground polygons independently of title movem
  assert.deepEqual([...result.occlusion[1][0]],[.25,.25])
  assert.equal(result.occlusion.length,3)
 })
+
+test('Foreground tracking follows texture, refuses missing detail and preserves manual keys',()=>{
+ const w=80,h=64,a=new Uint8Array(w*h),b=a.slice(),blank=a.slice()
+ const points=[[.25,.25],[.75,.25],[.75,.75],[.25,.75]]
+ for(let y=16;y<48;y++)for(let x=20;x<60;x++){
+  a[y*w+x]=b[(y-3)*w+x+4]=(x*y*31+x*x+17*y)%256
+ }
+ const moved=env.foregroundShift(a,b,w,h,points)
+ assert.equal(moved[0][0],.3)
+ assert.equal(moved[0][1],.25-3/h)
+ assert.equal(env.foregroundShift(a,blank,w,h,points),null)
+ assert.equal(env.foregroundShift(blank,blank,w,h,points),null)
+ const keys=[{frame:0},{frame:1,auto:true},{frame:4},{frame:7,auto:true}]
+ assert.deepEqual(Array.from(env.trackedMaskKeys(keys,0,3,[{frame:2,auto:true}]),k=>k.frame),[0,2,4,7])
+})
