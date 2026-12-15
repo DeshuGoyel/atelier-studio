@@ -30,6 +30,14 @@ function finishFX(c,f,w,h){
 let ringing=[]
 function chime(){
  if(!audio||!bus)return
+ if(p.cueMode==='cinema'){
+  const data=cinemaCue(selected(),audio.sampleRate)
+  const buffer=audio.createBuffer(1,data.length,audio.sampleRate),source=audio.createBufferSource()
+  buffer.copyToChannel(data,0);source.buffer=buffer
+  source.connect(bus);source.connect(audio.destination);ringing.push(source)
+  source.onended=()=>{ringing=ringing.filter(s=>s!==source);source.disconnect()}
+  source.start();return
+ }
  const now=audio.currentTime,o=audio.createOscillator(),g=audio.createGain()
  o.type='sine';o.frequency.setValueAtTime([330,392,440,494][index%4],now);o.frequency.exponentialRampToValueAtTime(90,now+.19)
  g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(.085,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+.32)

@@ -2,8 +2,8 @@
 const postJSON=async(path,data)=>(await api(path,data)).json()
 const exchangeCall=data=>postJSON('v1/exchange',data)
 function hub(){
- panel('Production tools','<div class=labGrid><button id=connections>Service status</button><button id=visionCut>Vision director</button><button id=refType>Reference titles</button><button id=ae>After Effects bridge</button><button id=pluginsTool>Custom rules</button><button id=storeTools>Recipe exchange</button><button id=roomTools>Live recipe room</button><button id=jobs>Encoding jobs</button><button id=planInfo>Credits & branding</button></div><p class=tip>Remote services use your private workspace. Media is sent only when you request analysis or encoding.</p>')
- $('connections').onclick=serviceStatus
+ panel('Production tools','<div class=labGrid><button id=bridges>Local tools</button><button id=connections>Service status</button><button id=visionCut>Vision director</button><button id=refType>Reference titles</button><button id=ae>After Effects bridge</button><button id=pluginsTool>Custom rules</button><button id=storeTools>Community exchange</button><button id=roomTools>Live recipe room</button><button id=jobs>Encoding jobs</button><button id=planInfo>Credits & branding</button></div><p class=tip>Remote services use your private workspace. Media is sent only when you request analysis or encoding.</p>')
+ $('bridges').onclick=bridgeTools;$('connections').onclick=serviceStatus
  $('visionCut').onclick=()=>visionPanel(false)
  $('refType').onclick=()=>visionPanel(true)
  $('ae').onclick=aePanel
@@ -25,21 +25,35 @@ function brandPanel(){
  $('openPlan').onclick=cloud
 }
 function market(){
- panel('Recipe exchange','<p>Share an edit sequence with everyone who has site access. No source media, titles or account details are included. Recipes run as validated editing commands.</p><input id=listing maxlength=60 placeholder="Recipe name"><button id=publishRecipe>Share recipe</button><button id=loadMarket>Browse</button><div id=marketList></div>')
+ panel('Community exchange','<p>Share an edit sequence with everyone who has site access. No source media, titles or account details are included. Recipes run as validated editing commands.</p><input id=listing maxlength=60 placeholder="Recipe name"><button id=publishRecipe>Share recipe</button><button id=loadMarket>Browse</button><input id=marketSearch placeholder="Filter recipes and plugins"><div id=marketList></div>')
  action('publishRecipe',async()=>{
   const title=$('listing').value.trim()
   if(!title)throw Error('Enter a recipe name.')
   await exchangeCall({op:'publish',title,steps:editDNA(p.clips)})
   $('loadMarket').click()
  })
+ $('marketSearch').oninput=()=>{
+  const query=$('marketSearch').value.trim().toLowerCase()
+  for(const row of $('marketList').children)row.hidden=!row.textContent.toLowerCase().includes(query)
+ }
  action('loadMarket',async()=>{
   const list=$('marketList'),records=await exchangeCall({op:'catalog'})
   list.replaceChildren()
   report(records.length+' shared recipes')
-  for(const {key,title} of records){
+  for(const {key,title,mine,kind} of records){
+   const row=document.createElement('div')
+   list.append(row)
    const b=document.createElement('button')
-   b.id='item'+key;b.className='line';b.textContent='Review · '+title;list.append(b)
-   if(list.isConnected)action(b.id,async()=>{const {steps}=await exchangeCall({op:'load',key});sequencePlan(steps);if(b.isConnected)runSequence(steps)})
+   b.id='item'+key;b.className='line';b.textContent='Review '+kind+' · '+title;row.append(b)
+   if(mine){
+    const remove=document.createElement('button')
+    remove.id='remove'+key;remove.textContent='Unpublish';row.append(remove)
+    if(row.isConnected)action(remove.id,async()=>{
+     if(!confirm('Remove this listing for all workspace users?'))return
+     await exchangeCall({op:'unpublish',key});row.remove()
+    })
+   }
+   if(list.isConnected)action(b.id,async()=>{const {steps}=await exchangeCall({op:'load',key,shots:p.clips.map(c=>media[c.m].video?'video':'still')});sequencePlan(steps);if(b.isConnected)runSequence(steps)})
   }
  })
  $('loadMarket').click()
@@ -184,9 +198,21 @@ function aePanel(){
 
 if(typeof window!=='undefined'&&typeof fetch==='function')postJSON('v1/brand',{}).then(studioBrand).catch(()=>{})
 function pluginPanel(){
- panel('Custom editing rules','<p class=tip>Rules run in order. Use all, first, last, odd, even, video or still. Only JSON editing commands are accepted. No scripts. Shot types and rules are sent to this workspace.</p><textarea id=rulesInput rows=9></textarea><button id=rulesReview>Run & review</button><button id=rulesDownload>Save plugin</button>')
+ panel('Custom editing rules','<p class=tip>Rules run in order. Use all, first, last, odd, even, video or still. Only JSON editing commands are accepted. No scripts. Shot types and rules are sent to this workspace.</p><textarea id=rulesInput rows=9></textarea><button id=rulesReview>Run & review</button><button id=rulesDownload>Save plugin</button><input id=pluginFile type=file accept=".json"><input id=pluginName maxlength=60 placeholder="Plugin name"><button id=shareRules>Publish rules to workspace</button>')
  const input=$('rulesInput')
  input.value=JSON.stringify([{when:'all',set:{look:'Amber',seconds:3}},{when:'first',set:{Push:12,seconds:1.5}},{when:'still',set:{motion:'Rise'}}],null,2)
+ $('pluginFile').onchange=async e=>{
+  const f=e.target.files[0]
+  if(!f||f.size>40000)return report('Use a JSON plugin under 40 KB.')
+  try{input.value=JSON.stringify(JSON.parse(await f.text()),null,2)}catch{report('Invalid JSON.')}
+ }
+ action('shareRules',async()=>{
+  const title=$('pluginName').value.trim()
+  if(!title)throw Error('Name this plugin first.')
+  const rules=JSON.parse(input.value)
+  if(!confirm('Share these rules with everyone who can open this workspace?'))return
+  await exchangeCall({op:'shareRules',title,rules});report('Published to Community exchange.')
+ })
  action('rulesReview',async()=>{
   const result=await postJSON('v1/plugins/run',{version:1,shots:p.clips.map(c=>media[c.m].video?'video':'still'),rules:JSON.parse(input.value)})
   if(input.isConnected)runSequence(result.steps)
@@ -226,7 +252,7 @@ async function serviceStatus(){
   list.replaceChildren()
   for(const [title,ready] of Object.entries({
    'Project storage':a.cloud,'Text planners':a.ai,'OpenAI vision':a.vision,'Whisper':a.whisper,'ElevenLabs':a.voice,
-   'Veo via fal':a.fal,'Kling & Seedance':a.higgsfield,'Cloud encoding':a.cloud&&a.gpu,
+   'Runway':a.runway,'Luma via Replicate':a.luma,'Veo via fal':a.fal,'Kling & Seedance':a.higgsfield,'Cloud encoding':a.cloud&&a.gpu,
    'Stripe subscriptions':a.paid&&a.cloud,'Credit metering':a.metered&&a.paid&&a.cloud,'Developer API':a.developer
   })){
    const row=document.createElement('p')
@@ -236,4 +262,21 @@ async function serviceStatus(){
  }
  action('serviceRefresh',check)
  await $('serviceRefresh').onclick()
+}
+
+function bridgeTools(){
+ panel('Local media tools',`<a href="/atelier_local.py" download="atelier_local.py">Download Python bridge</a>
+ <p>Run locally with installed tools and trusted assets only. Use a new filename for each output.</p>
+ <h3>After Effects · licensed projects</h3><p>Use an installed aerender and a QuickTime output module. The result is flattened. Use After Effects bridge for editable supported layers.</p>
+ <pre style="white-space:pre-wrap">python atelier_local.py ae template.aep "Main" render.mov</pre>
+ <h3>ComfyUI · vertical still</h3><p>Start ComfyUI on localhost port 8188 and substitute your installed SD 1.5 checkpoint.</p>
+ <pre style="white-space:pre-wrap">python atelier_local.py comfy model.safetensors "Morning courtyard" shot.png</pre>
+ <h3>SAM 2.1 · still cutout</h3><p>Requires PyTorch, Pillow, NumPy and SAM 2.1 Tiny. Set x and y to a point on your subject.</p>
+ <pre style="white-space:pre-wrap">python atelier_local.py sam2 sam2.1_hiera_tiny.pt photo.jpg cutout.png --x 0.5 --y 0.4</pre>
+ <input id=bridgeFile type=file accept="video/*,image/png"><button id=bridgeImport>Import output to vault</button>`)
+ action('bridgeImport',async()=>{
+  const f=$('bridgeFile').files[0]
+  if(!f||!(f.type.startsWith('video/')||f.type==='image/png'))throw Error('Choose a PNG or playable video.')
+  await localAsset(f);report('Imported '+f.name)
+ })
 }

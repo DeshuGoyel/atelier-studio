@@ -42,11 +42,12 @@ if(t>=duration()-1)seek(0)
 if(!audio&&window.AudioContext){audio=new AudioContext();bus=audio.createMediaStreamDestination()}
 audio?.resume()
 for(const m of media)if((m.audio||m.video)&&!m.node&&audio){m.node=audio.createMediaElementSource(m.el);m.node.connect(audio.destination);m.node.connect(bus)}
-if(p.music>=0){let e=media[p.music].el;e.loop=true;e.currentTime=t/24%e.duration;e.volume=p.gain/100;e.play().catch(()=>{})}
+if(p.music>=0){let e=media[p.music].el;e.loop=true;e.currentTime=t/24%e.duration;e.volume=musicLevel(p,t);e.play().catch(()=>{})}
 if(p.foley&&t===begin(index))chime();playing=true;$('play').innerHTML=icon('pause');start=performance.now()-t/24*1000;let marker=start
 function tick(){if(!playing||start!==marker)return
 let f=Math.floor((performance.now()-start)*.024);t=Math.min(duration()-1,f);let i=locate(t)
 if(i!==index){let old=media[selected().m];if(old.video)old.el.pause();index=i;inspect();highlight();if(p.foley)chime()}
+if(p.music>=0&&p.duck)media[p.music].el.volume=musicLevel(p,t)
 paint();if(f>=duration()){stop();return}requestAnimationFrame(tick)}
 tick()
 }
@@ -95,10 +96,10 @@ update();notice('Grade applied to all scenes')
 function update(){tracks();paint();save()}
 function popup(content){stop();$('box').className='';$('box').innerHTML='<button class=plain style="float:right" id=close>✕</button>'+content;$('close').onclick=()=>$('box').close();$('box').showModal()}
 function sound(){
-popup('<h3>Soundtrack</h3><select id=track style="width:100%"><option value="-1">No music</option></select><label>Music volume<input id=gain type=range value="'+p.gain+'"></label><p>Music loops over the full timeline. Original clip audio is mixed in.</p><button id=loadAudio>Import audio</button> <button class=accent id=apply>Apply</button>')
-media.forEach((m,i)=>{if(m.audio)$('track').add(new Option(m.name,i))});$('track').value=p.music
+popup('<h3>Soundtrack</h3><select id=track style="width:100%"><option value="-1">No music</option></select><label>Music volume<input id=gain type=range value="'+p.gain+'"></label><label><input type=checkbox id=duckMusic> Lower music under timed speech captions</label><label><input type=checkbox id=sceneSounds> Automatic cut sounds</label><select id=cueMode><option value=soft>Soft chime</option><option value=cinema>Cinematic · hits and sweeps</option></select><p>Music loops over the full timeline. Original clip audio is mixed in.</p><button id=loadAudio>Import audio</button> <button class=accent id=apply>Apply</button>')
+media.forEach((m,i)=>{if(m.audio)$('track').add(new Option(m.name,i))});$('track').value=p.music;$('duckMusic').checked=!!p.duck;$('sceneSounds').checked=!!p.foley;$('cueMode').value=p.cueMode||'soft'
 $('loadAudio').onclick=()=>{$('box').close();$('files').accept='audio/*';$('files').click()}
-$('apply').onclick=()=>{checkpoint();p.music=+$('track').value;p.gain=+$('gain').value;$('box').close();update()}}
+$('apply').onclick=()=>{checkpoint();p.music=+$('track').value;p.gain=+$('gain').value;p.duck=$('duckMusic').checked;p.foley=$('sceneSounds').checked;p.cueMode=$('cueMode').value;$('box').close();update()}}
 function append(i){checkpoint();if(media[i].audio){p.music=i;update();notice('Soundtrack added')}else{p.clips.push(clip(i));refresh(p.clips.length-1)}}
 function register(m){
 let i=media.push(m)-1,b=document.createElement('button');b.className='asset';b.title=m.name+' · Add to timeline'

@@ -4,6 +4,7 @@ import app from '../worker/index.js'
 import {createHash} from 'node:crypto'
 const files=new Map()
 const PROJECTS={
+ async delete(k){files.delete(k)},
  async get(k){return files.get(k)},
  async put(k,v,opts={}){
   const old=files.get(k),cond=opts.onlyIf
@@ -207,4 +208,59 @@ test('developer cuts create a continuous timeline and reject out-of-range source
  for(const bad of [{src:'../file.mp4'},{offset:13},{dur:-1},{sound:1}])assert.equal((await send({...shot,...bad})).status,400)
  const edl=await (await send({...shot,sound:false})).json()
  assert.equal(edl.v[0][1].start,48);assert.equal(edl.a[0].length,1)
+})
+test('story planners enforce budget, valid beat and source order',async()=>{
+ const old=global.fetch
+ try{
+  let picks=[{index:0,beat:'Hook'},{index:1,beat:'Proof'}]
+  global.fetch=async()=>Response.json({choices:[{message:{content:JSON.stringify(picks)}}]})
+  const run=(budget=48)=>post('story',{planner:'router:editor',budget,brief:'story',units:[{text:'x',n:24},{text:'y',n:24}]},{OPENROUTER_API_KEY:'test',OPENROUTER_MODELS:'editor'})
+  assert.deepEqual((await (await run()).json()).picks,picks)
+  assert.equal((await run(24)).status,502)
+  picks.reverse();assert.equal((await run()).status,502)
+  picks=[{index:0,beat:'invalid'}];assert.equal((await run()).status,502)
+ }finally{global.fetch=old}
+})
+test('community rule plugins compile for the receiving cut and only owners unpublish',async()=>{
+ const path='v1/exchange'
+ const publish=rules=>post(path,{op:'shareRules',title:'Style',rules})
+ assert.equal((await publish([{when:'all',set:{script:'x'}}])).status,400)
+ const {key}=await (await publish([{when:'all',set:{Push:4}},{when:'still',set:{Push:9}}])).json()
+ const get=(op,user)=>post(path,{op,key,shots:['still','video']},{},user)
+ assert.deepEqual((await (await get('load','other')).json()).steps,[{Push:9},{Push:4}])
+ assert.equal((await get('unpublish','other')).status,403)
+ assert.equal((await get('unpublish','owner')).status,200)
+ assert.equal((await get('load','other')).status,400)
+})
+test('deployment branding overrides per-user writes',async()=>{
+ const env={STUDIO_BRAND:'Agency',STUDIO_ACCENT:'#456789'}
+ assert.equal((await post('v1/brand',{action:'save',name:'Mine'},env)).status,403)
+ assert.equal((await (await post('v1/brand',{},env)).json()).name,'Agency')
+})
+test('Runway and Luma jobs stay bound to stored model and owner',async()=>{
+ const old=global.fetch,env={RUNWAY_API_KEY:'r',REPLICATE_API_TOKEN:'l'}
+ try{
+  for(const model of ['runway','luma']){
+   const runway=model==='runway'
+   global.fetch=async(url,opts)=>{
+    assert.equal(new URL(url).host,runway?'api.dev.runwayml.com':'api.replicate.com')
+    assert.equal(opts.headers.Authorization,runway?'Bearer r':'Bearer l')
+    if(opts.body){
+     const body=JSON.parse(opts.body)
+     assert.equal(runway?body.ratio:body.input.aspect_ratio,runway?'720:1280':'9:16')
+     return Response.json({id:'task'})
+    }
+    const link='https://media.example/test.mp4'
+    return Response.json({status:runway?'SUCCEEDED':'succeeded',output:runway?[link]:link})
+   }
+   const submit={op:'submit',ratio:'9:16',prompt:'sun',sound:false,model}
+   assert.equal((await post('higgsfield',{...submit,sound:true},env)).status,400)
+   const {job}=await (await post('higgsfield',submit,env)).json()
+   const check={op:'check',job,model:'veo'}
+   assert.equal((await post('higgsfield',check,env,'other')).status,404)
+   assert.equal((await (await post('higgsfield',check,env)).json()).status,'completed')
+   assert.equal((await post('higgsfield',{op:'import',job},env)).status,403)
+   assert.equal((await post('higgsfield',{op:'cancel',job},env)).status,200)
+  }
+ }finally{global.fetch=old}
 })

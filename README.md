@@ -173,3 +173,19 @@ POST /api/v1/developer/cuts accepts the same server-only bearer token as /compil
     {"resolution":[720,1280],"shots":[{"src":"clip.mp4","offset":12,"dur":48,"frames":60,"sound":true}]}
 
 The API checks declared source bounds without reading media or creating cloud projects.
+
+## Story, sound and team workflow
+
+Story cut uses the selected source and an original SRT. Local mode ranks keywords and structural clues. An optional configured planner receives the brief and timed text after confirmation. The editor preserves source order and complete cue groups within the maximum duration. This can produce a shorter cut. Check the transcript and context before use. Soundtrack settings include music ducking driven by speech caption timing, plus synthesized cut accents and transition sweeps.
+
+Team → Auto sync is opt-in and polls every four seconds while idle. Open the same source order on both clients. Keep the 24-hour invite private. Conflicts pause automatic updates. Review them manually. Only the supported primary scene fields are shared.
+
+Auto edit → Production tools → Custom rules accepts declarative JSON plugins. Publishing shares rules within this site. Community exchange compiles a plugin against the receiving shot types before review. New listings support creator-only removal. A site operator can set STUDIO_BRAND and STUDIO_ACCENT to manage header branding and prevent cloud overrides.
+
+## Additional media providers and bridges
+
+AI B-roll and Highlights accept runway (RUNWAY_API_KEY, Gen-4.5) and luma (REPLICATE_API_TOKEN, Ray 2 via a pinned Replicate model version). Both require PROJECTS. Use exact trusted CDN hosts in RUNWAY_MEDIA_HOSTS or REPLICATE_MEDIA_HOSTS for direct import. Both adapters use silent generation. Verify your account's model access and cost limits before use. The shared job endpoint is /api/higgsfield. Jobs are scoped to the signed-in account. Never place API tokens in a project or browser storage.
+
+Production tools → Local tools downloads atelier_local.py. Its ae mode launches Adobe aerender for a trusted licensed composition and needs an installed QuickTime output module. The MOV is flattened. Use the JSX bridge for editable supported layers. The comfy mode submits a fixed graph to local ComfyUI with an installed SD 1.5 checkpoint. The sam2 mode segments a still from one positive point using a local SAM 2.1 Tiny checkpoint. Use trusted model files only. See the panel for command examples. Run python3 tests/local_test.py for offline argument and graph checks.
+
+Blender → Opening text creates a separate Cycles scene with editable brass lettering, three lights, animated transforms and alpha over the opening three seconds. Requires Blender on the workstation. Blender with no denoising support is compatible. Keep original assets next to the project.

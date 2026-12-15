@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','director'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','director','story'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -258,4 +258,43 @@ test('Blender manifest keeps timing and excludes muted audio',()=>{
  const result=env.blenderManifest({v:[track],a:[track]},[{Volume:0},{Volume:55}])
  assert.equal(result.a[0].length,1);assert.equal(result.a[0][0].volume,.55)
  assert.equal(result.v[0][1].start,24);assert.equal(track[1].volume,undefined)
+})
+test('transcript story keeps complete dialogue and prioritizes a Hindi brief',()=>{
+ const units=env.storyUnits([{start:0,end:1,text:'First'},{start:2,end:3,text:'कीमत'},{start:2.8,end:4,text:'कितनी है?'},{start:5,end:6,text:'Last'}],144)
+ assert.equal(units.length,3)
+ const picks=env.localStory(units,'कीमत',48)
+ const draft=env.storyDraft(units,picks,48,0)
+ assert.equal(draft[0].offset,48);assert.equal(draft[0].n,48)
+ assert.throws(()=>env.storyDraft(units,picks,32,0))
+ assert.throws(()=>env.storyDraft(units,[{index:1},{index:0}],120,0))
+})
+test('speech music fades respect mute and global music level',()=>{
+ const project={gain:80,duck:true,layers:[{speech:true,start:24,end:48}]}
+ assert.equal(env.musicLevel(project,24),.2);assert.equal(env.musicLevel(project,58),.8)
+ assert.ok(env.musicLevel(project,54)>.2&&env.musicLevel(project,54)<.8)
+ project.layers[0].mute=true
+ assert.equal(env.musicLevel(project,30),.8)
+})
+test('cinematic cues are bounded and softer on speech',()=>{
+ const clip={n:6,transition:'Slide'}
+ const loud=env.cinemaCue(clip,48000),quiet=env.cinemaCue({...clip,speech:true},48000)
+ assert.equal(loud.length,12000)
+ assert.ok(Math.max(...quiet)<Math.max(...loud))
+ assert.ok(loud.every(v=>Math.abs(v)<.2))
+})
+test('team idle sync applies remote edits and pauses on conflicts',async()=>{
+ const app={...env,document:{hidden:false},window:{},$:()=>({open:false}),playing:false,rec:null,index:0,notice(){},checkpoint(){},refresh(){},p:{clips:[{m:0,n:24,offset:0,title:'a'}]},layers:()=>[]}
+ vm.createContext(app)
+ vm.runInContext(readFileSync('web/team.js','utf8'),app)
+ const row={source:'a',title:'a',offset:0,n:24}
+ app.current={auto:true,project:app.p,rev:1,rows:[row]}
+ vm.runInContext('sessionCut=current',app)
+ app.sceneSnapshot=async()=>[{...row,title:app.p.clips[0].title}]
+ let remote='b'
+ app.postJSON=async()=>({rows:[{...row,title:remote}],rev:2})
+ await app.syncIdleCut(app.current)
+ assert.equal(app.p.clips[0].title,'b')
+ app.p.clips[0].title='mine';remote='theirs'
+ await app.syncIdleCut(app.current)
+ assert.equal(app.current.auto,false);assert.equal(app.p.clips[0].title,'mine')
 })

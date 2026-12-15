@@ -2,6 +2,66 @@
 import bpy, json, sys
 from pathlib import Path
 
+def opening_title(editor, text, width, height, total):
+    if not isinstance(text,str) or not text.strip() or len(text)>50:
+        raise ValueError('Use 1–50 characters for the opening title')
+    from mathutils import Vector
+    title=bpy.data.scenes.new('ATELIER • title')
+    title.render.engine='CYCLES'
+    title.cycles.samples=12
+    title.cycles.use_denoising=False
+    title.render.film_transparent=True
+    title.render.resolution_x=width
+    title.render.resolution_y=height
+    title.render.resolution_percentage=100
+    title.render.fps=24
+    title.frame_start=1
+    title.frame_end=min(72,total)
+    title.view_settings.view_transform='Standard'
+    def add(name,data,location):
+        obj=bpy.data.objects.new(name,data)
+        title.collection.objects.link(obj)
+        obj.location=location
+        return obj
+    cam=add('Portrait camera',bpy.data.cameras.new('Title camera'),(0,0,8))
+    title.camera=cam
+    cam.data.type='ORTHO'
+    cam.data.ortho_scale=10
+    font=bpy.data.curves.new('Title type',type='FONT')
+    font.body=text.strip()
+    font.align_x='CENTER'
+    font.align_y='CENTER'
+    font.space_character=1.16
+    font.extrude=.065
+    font.bevel_depth=.012
+    font.bevel_resolution=3
+    obj=add('Editable lettering',font,(0,0,0))
+    gold=bpy.data.materials.new('Warm brass')
+    gold.diffuse_color=(.95,.57,.16,1)
+    gold.metallic=.55
+    gold.roughness=.28
+    font.materials.append(gold)
+    for i,(pos,energy) in enumerate([((-3,4,5),580),((4,-1,3),270),((0,0,6),240)]):
+        lamp=add('Softbox '+str(i),bpy.data.lights.new('Area','AREA'),pos)
+        lamp.data.energy=energy
+        lamp.data.shape='DISK'
+        lamp.data.size=5
+        lamp.rotation_euler=(Vector((0,0,0))-lamp.location).to_track_quat('-Z','Y').to_euler()
+    title.view_layers[0].update()
+    fit=min(1.4,8.4*min(1,width/height)/max(.1,obj.dimensions.x),2.5*min(1,height/width)/max(.1,obj.dimensions.y))
+    for frame,angle,y,scale in [(1,-.95,-.4,.72),(17,.08,.05,1.04),(26,0,0,1),(72,-.08,0,1.05)]:
+        obj.rotation_euler[1]=angle
+        obj.location.y=y
+        obj.scale=(fit*scale,)*3
+        for field in ('rotation_euler','location','scale'):
+            obj.keyframe_insert(data_path=field,frame=frame)
+    strip=editor.new_scene('Opening title',title,3,1)
+    strip.blend_type='ALPHA_OVER'
+    if title.frame_end>14:
+        for frame,value in [(1,0),(6,1),(title.frame_end-6,1),(title.frame_end,0)]:
+            strip.blend_alpha=value
+            strip.keyframe_insert(data_path='blend_alpha',frame=frame)
+
 def build(manifest, output):
     root = manifest.parent.resolve()
     data = json.loads(manifest.read_text(encoding='utf8'))
@@ -62,6 +122,8 @@ def build(manifest, output):
         scene.timeline_markers.new('Shot %02d'%(i+1),frame=start)
         cursor += n
     scene.frame_start,scene.frame_end = 1,cursor
+    if data.get('openingTitle'):
+        opening_title(strips,data['openingTitle'],w,h,cursor)
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)

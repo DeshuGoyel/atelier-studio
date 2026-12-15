@@ -50,8 +50,25 @@ function teamStatus(){
  const b=$('team')
  b.textContent=!sessionCut?'Team':sessionCut.offline?'Team · offline':sessionCut.latest>sessionCut.rev?'Team · new edits':'Team · v'+sessionCut.rev
 }
+async function syncIdleCut(current){
+ if(current.project!==p){current.auto=false;return}
+ const idle=()=>current.project===p&&sessionCut===current&&current.auto&&!playing&&!rec&&!$('box').open&&!document.hidden&&!document.activeElement?.matches('input,textarea,select,[contenteditable]')
+ if(!idle())return
+ const baseline=JSON.stringify(p.clips)
+ const local=await sceneSnapshot()
+ const remote=await timelineCall({op:'read',room:current.room})
+ if(!idle()||baseline!==JSON.stringify(p.clips))return
+ const merged=mergeTimeline(current.rows,local,remote.rows)
+ if(merged.conflicts.length){current.auto=false;notice('Auto sync paused · review conflicts in Team');return}
+ const clips=materializeCut(merged.rows,p.clips,media,layers())
+ const changed=JSON.stringify(merged.rows)!==JSON.stringify(remote.rows)
+ const saved=changed?await timelineCall({op:'save',room:current.room,rev:remote.rev,rows:merged.rows}):remote
+ if(!idle()||baseline!==JSON.stringify(p.clips))return
+ Object.assign(current,saved,{latest:saved.rev})
+ if(merged.changes.length){checkpoint();p.clips=clips;refresh(index);notice('Team edits applied · v'+saved.rev)}
+}
 function connectCut(info){
- sessionCut={...info,latest:info.rev}
+ sessionCut={...info,latest:info.rev,project:p}
  const current=sessionCut
  teamStatus()
  async function ping(){
@@ -60,6 +77,7 @@ function connectCut(info){
    if(!document.hidden){
     const {rev}=await timelineCall({op:'check',room:current.room})
     current.latest=rev;current.offline=false
+    if(current.auto)await syncIdleCut(current)
    }
   }catch{current.offline=true}
   if(current===sessionCut){teamStatus();setTimeout(ping,current.offline?15000:4000)}
@@ -83,6 +101,11 @@ function teamPanel(){
   action('joinCut',()=>review(input.value.trim()))
   input.oninput=()=>area.replaceChildren()
  }else{
+  const label=document.createElement('label'),toggle=document.createElement('input')
+  toggle.type='checkbox';toggle.checked=!!linked.auto
+  toggle.onchange=()=>{linked.auto=toggle.checked;linked.project=p}
+  label.append(toggle,document.createTextNode(' Auto sync this cut every 4s when idle. Shares local scene edits. Conflicts pause sync.'))
+  area.before(label)
   input.value=linked.room;input.readOnly=true;input.onclick=()=>input.select()
   report('Local baseline v'+linked.rev+' · last seen v'+linked.latest+' · expires '+new Date(linked.expires).toLocaleString())
   $('leaveCut').onclick=()=>{sessionCut=null;teamStatus();teamPanel()}
@@ -128,7 +151,7 @@ function teamPanel(){
    if(!publish&&(await timelineCall({op:'check',room})).rev!==remote.rev)throw Error('Timeline changed. Review again.')
    const state=publish?await timelineCall({op:'save',room,rev:remote.rev,rows}):remote
    if(!open()||!b.isConnected){notice('Review timeline again to refresh local edits.');return}
-   connectCut(state)
+   connectCut({...state,auto:linked?.auto})
    if(JSON.stringify(local)!==JSON.stringify(rows)){checkpoint();p.clips=merged;refresh(index)}
    $('box').close();notice('Synced with timeline v'+state.rev)
   })
