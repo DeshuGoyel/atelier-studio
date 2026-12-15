@@ -141,13 +141,14 @@ async function ingest(files){
 stop();for(let f of files){try{await load(f);if(db){let tx=db.transaction('files','readwrite');tx.objectStore('files').put(f,media.length-1);tx.onabort=()=>{db=null;notice('Storage full. Media available for this session only.')}}append(media.length-1)}catch{notice('Cannot decode '+f.name)}}$('files').value=''}
 function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 function exportMovie(){
-popup('<h3>Export draft</h3><p>WebM · 24 fps target</p><p>Real-time recording takes about '+Math.ceil(duration()/24)+' seconds. Keep this tab visible. Playback speed and quality depend on your device.</p><label>Output<select id=resolution><option value=1>Draft</option><option value=1.5>HD · 1.5×</option><option value=3>Ultra HD · 3×</option></select></label><small id=dims></small><p></p><button id=render class=accent>Start export</button>')
+popup('<h3>Export draft</h3><p>WebM · 24 fps target</p><p>Real-time recording takes about '+Math.ceil(duration()/24)+' seconds. Keep this tab visible. Playback speed and quality depend on your device.</p><label>Output<select id=resolution><option value=1>Draft</option><option value=1.5>HD · 1.5×</option><option value=3>Ultra HD · 3×</option></select></label><small id=dims></small><p></p><button id=render class=accent>Start export</button><p>For precise timing, encode each frame separately. Up to 60 seconds and 1080p. Mute video sources without an audio track. Compression and soft cues require real-time recording.</p><button id=exactExport>Frame-by-frame WebM</button>')
 const issues=auditFilm(p,media),summary=document.createElement('p')
 summary.textContent=issues.length?'Review before exporting · '+issues.slice(0,5).join(' / '):'Media and timing checks passed'
 $('box').prepend(summary)
 const orig=[cv.width,cv.height];let factor=1
 function sizes(){factor=+$('resolution').value;$('dims').textContent=orig.map(v=>v*factor).join(' × ')+' · local WebM · high resolutions may drop frames'}
 $('resolution').onchange=sizes;sizes()
+$('exactExport').onclick=()=>{$('box').close();exactLocal(factor)}
 $('render').onclick=async()=>{
 const recordStart=performance.now()
 if(!window.MediaRecorder||!cv.captureStream||!MediaRecorder.isTypeSupported('video/webm'))return noticeDialog('WebM recording unavailable. Try desktop Chrome.')

@@ -2,9 +2,9 @@ import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
+const obj={},env={Blob,TextEncoder,structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story','montage','finish'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story','montage','finish','encoder'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -546,4 +546,20 @@ test('playback checks warn on short video, low frame counts and missing expected
  assert.equal(env.checkPlayback(r,2,48,0,'decoded').warnings.length,0)
  assert.equal(env.checkPlayback(r,1,20,3,'silent').warnings.length,4)
  assert.equal(env.checkPlayback({...r,audioExpected:false},2,48,0,'not requested').warnings.length,0)
+})
+test('exact export frame and sound limits',()=>{
+ assert.equal(env.exactLimit({},1440),'')
+ for(const n of [0,1.5,1441])assert.ok(env.exactLimit({},n))
+ assert.ok(env.exactLimit({compress:true},24))
+ assert.ok(env.exactLimit({foley:true},24))
+ assert.equal(env.exactLimit({foley:true,cueMode:'cinema'},24),'')
+})
+test('WebM emits optional stereo Opus and VP8 tracks',async()=>{
+ for(const audio of [true,false]){
+  const blob=env.muxLocal([{track:1,key:true,time:0,data:new Uint8Array([1])}],640,360,42,audio)
+  const bytes=Buffer.from(await blob.arrayBuffer())
+  assert.equal(bytes.readUInt32BE(),0x1a45dfa3)
+  assert.ok(bytes.includes('V_VP8'))
+  assert.equal(bytes.includes('OpusHead'),audio)
+ }
 })
