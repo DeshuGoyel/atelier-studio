@@ -32,13 +32,13 @@ function localStory(units,brief,budget){
 function storyDraft(units,picks,budget,m){
  let cursor=0,previous=-1
  if(!picks.length)throw Error('Increase the duration to fit a complete dialogue group.')
- return picks.map(({index,beat})=>{
+ return picks.map(({index,beat,broll})=>{
   if(!Number.isInteger(index)||index<=previous||!units[index])throw Error('Invalid story order.')
   previous=index
   const {offset,n}=units[index]
   cursor+=n
   if(cursor>budget)throw Error('Story exceeds the time limit.')
-  return {...clip(m),offset,n,beat,Push:beat==='Hook'?7:3,transition:'Cut',speech:true}
+  return {...clip(m),offset,n,beat,broll,Push:beat==='Hook'?7:3,transition:'Cut',speech:true}
  })
 }
 function musicLevel(project,frame){
@@ -61,7 +61,7 @@ $('storyBuilder').onclick=()=>{
  <p id=storyAccess class=tip></p><textarea id=storyBrief maxlength=500 placeholder="Focus on price, location and a site visit"></textarea>
  <div class=line><select id=storyModel><option value=local>Local ranking</option></select><label>Maximum seconds <input id=storyTime type=number min=1 max=120 value=30></label></div>
  <label><input type=checkbox checked id=autoDuck> Lower music under dialogue captions</label>
- <p class=tip>Applying replaces the primary track and adds editable captions. Existing independent layers stay fixed.</p>
+ <p class=tip>Applying replaces the primary track and adds editable captions. Existing independent layers stay fixed. After applying, open AI B-roll to review cutaway suggestions.</p>
  <button id=storyRun>Review story</button><button disabled id=storyUse>Apply story</button>`)
  const use=$('storyUse'),model=$('storyModel'),m=selected()?.m
  let version=0,next

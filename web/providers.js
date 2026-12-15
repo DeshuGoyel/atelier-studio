@@ -1,13 +1,22 @@
 'use strict'
-function importGenerated(){
+function importGenerated(slots=[]){
  action('bringVideo',async()=>{
+  const project=p,button=$('bringVideo')
   const f=$('generatedFile').files[0]||await (async()=>{
    if(!$('genLink')?.href||!$('genLink').dataset.direct)throw Error('Choose a rendered video first.')
    const blob=await (await api('higgsfield',{op:'import',job:$('genLink').dataset.direct})).blob()
    return new File([blob],'B-roll.mp4',{type:'video/mp4'})
   })()
+  if(p!==project||!button.isConnected||!$('box').open)return
   if(!f.type.startsWith('video/'))throw Error('Select a video.')
-  const overlay=$('placement').value==='layer',i=await localAsset(f)
+  const target=$('placement').value,overlay=target==='layer',slot=slots.find(x=>target==='shot'+x.i)
+  const i=await localAsset(f)
+  if(p!==project||!button.isConnected||!$('box').open)return
+  if(slot){
+   placeCoverage(slot,i)
+   $('box').close()
+   return
+  }
   $('box').close()
   if(overlay)addLayer('video',i,f.name)
   else append(i)
@@ -21,7 +30,23 @@ $('videoQuick').onclick=async()=>{
  <p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate video</button>
  <h3>Recent jobs on this device</h3><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
  <a target=_blank rel="noopener noreferrer" id=genLink hidden>Open result ↗</a>`+returnVideo)
- importGenerated()
+ const slots=coverageSlots(p)
+ importGenerated(slots)
+ const placement=$('placement'),prompt=$('genPrompt')
+ for(const slot of slots)placement.add(new Option('Cover scene '+(slot.i+1)+' · '+(slot.n/24).toFixed(1)+'s','shot'+slot.i))
+ if(slots.length){
+  const choice=document.createElement('select')
+  choice.add(new Option('Optional · select an uncovered scene','end'))
+  for(const s of slots)choice.add(new Option('Scene '+(s.i+1)+(s.prompt?' · suggested visual':' · long take / context'),'shot'+s.i))
+  const selectShot=value=>{
+   placement.value=value;choice.value=value
+   const slot=slots.find(x=>value==='shot'+x.i)
+   if(slot)prompt.value=slot.prompt||'A cinematic detail shot illustrating '+(p.clips[slot.i].title||p.clips[slot.i].beat||'the scene')+', natural lighting, no text.'
+  }
+  choice.onchange=()=>selectShot(choice.value)
+  placement.onchange=()=>{choice.value=placement.value}
+  prompt.before(choice)
+ }
  const jobs=$('genJobs'),link=$('genLink'),start=$('genStart')
  $('genRatio').value=cv.width>cv.height?'16:9':'9:16'
  const reset=()=>{link.hidden=true;link.removeAttribute('href');delete link.dataset.direct;report('')}

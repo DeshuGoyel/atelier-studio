@@ -225,3 +225,10 @@ An offline renderer uses the same allocation and selection functions. With Node 
     node scripts/montage.mjs reel.mp4 15 first.mp4 second.mp4 third.mp4 --blend
 
 Optional flags include --group, --slow, --mute, --landscape and --blend. Default output is a 720×1280 H.264 cut at 24 fps. Blender requires 24 fps sources beside the output. Files need unique names. CLI sampling uses grayscale FFmpeg thumbnails and fits footage with padding. The browser samples RGB and may select different ranges. The CLI renders primary footage only. The sidecars provide a portable cut list and runtime report. Only use new output paths.
+
+## Finishing a cut
+
+- In Podcast, choose 2–6 synchronized files and enter the lead-in to skip for each. Review before replacing the main track. Automatic switches compare isolated microphone levels every half second. Each cut uses that camera's sound. For identical mixes use a manual list, one switch per line, starting with e.g. `0 1` then `4.5 2`. Maximum shared duration is ten minutes.
+- Story planners can suggest a visual per beat. Generate B-roll offers uncovered scenes and lets you import a rendered or local video as a timed overlay. Review the prompt and provider charges before submitting.
+- Finish & reframe sets the aspect ratio and repairs editable ranges. Optional tracking follows moving detail, so inspect faces and off-center subjects. Speech captions use estimated word timing. Dialogue compression applies during browser playback and recording.
+- For offline delivery run `python3 scripts/deliver.py input.mp4 masters` with FFmpeg and ffprobe installed. Use a fresh output folder. The three social versions preserve the full input with blurred padding where needed. Inspect quality.json for measured loudness, peak, durations and frame counts. This batch runs separately from browser reframing.

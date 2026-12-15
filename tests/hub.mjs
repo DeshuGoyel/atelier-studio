@@ -212,12 +212,13 @@ test('developer cuts create a continuous timeline and reject out-of-range source
 test('story planners enforce budget, valid beat and source order',async()=>{
  const old=global.fetch
  try{
-  let picks=[{index:0,beat:'Hook'},{index:1,beat:'Proof'}]
+  let picks=[{index:0,beat:'Hook'},{index:1,beat:'Proof',broll:'Show the courtyard'}]
   global.fetch=async()=>Response.json({choices:[{message:{content:JSON.stringify(picks)}}]})
   const run=(budget=48)=>post('story',{planner:'router:editor',budget,brief:'story',units:[{text:'x',n:24},{text:'y',n:24}]},{OPENROUTER_API_KEY:'test',OPENROUTER_MODELS:'editor'})
   assert.deepEqual((await (await run()).json()).picks,picks)
   assert.equal((await run(24)).status,502)
   picks.reverse();assert.equal((await run()).status,502)
+  picks=[{index:0,beat:'Hook',broll:'x'.repeat(301)}];assert.equal((await run()).status,502)
   picks=[{index:0,beat:'invalid'}];assert.equal((await run()).status,502)
  }finally{global.fetch=old}
 })

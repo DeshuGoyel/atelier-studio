@@ -40,7 +40,8 @@ e.volume=c.Volume/100
 ctx.fillStyle='black';ctx.fillRect(0,0,w,h)
 const scale=Math.max(w/m.w,h/m.h)*(c.Zoom+c.Push*u)/100
 ctx.save();ctx.filter='brightness('+c.Exposure+'%) contrast('+c.Contrast+'%) saturate('+c.Saturation+'%) sepia('+c.Warmth+'%) '+({Original:'','Noir':'grayscale(1) contrast(1.2)',Amber:'sepia(.45) contrast(1.15)',Frost:'hue-rotate(17deg) saturate(.7)'}[c.look])
-ctx.drawImage(e,(w-m.w*scale)/2,(h-m.h*scale)/2,m.w*scale,m.h*scale);ctx.restore()
+const [focusX,focusY]=focusPosition(c.focusPath,u)
+ctx.drawImage(e,clamp(w/2-focusX*m.w*scale,w-m.w*scale,0),clamp(h/2-focusY*m.h*scale,h-m.h*scale,0),m.w*scale,m.h*scale);ctx.restore()
 if(c.overlay==='Vignette'){let g=ctx.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)*.62);g.addColorStop(.35,'transparent');g.addColorStop(1,'#000c');ctx.fillStyle=g;ctx.fillRect(0,0,w,h)}
 if(c.overlay==='Letterbox'){ctx.fillRect(0,0,w,h*.09);ctx.fillRect(0,h*.91,w,h*.09)}
 ctx.save();ctx.fillStyle='white';ctx.textAlign='center';ctx.font='500 '+w*.066+'px Arial';ctx.shadowBlur=14;ctx.shadowColor='#0007';let a=c.motion==='Still'?1:Math.min(1,dt/12,(c.n-dt)/10);ctx.globalAlpha=a;ctx.fillText(c.title,w/2,h*.47+(c.motion==='Rise'?40*(1-a):0),w*.91);ctx.restore()
@@ -52,7 +53,17 @@ if(playing)return stop()
 if(t>=duration()-1)seek(0)
 if(!audio&&window.AudioContext){audio=new AudioContext();bus=audio.createMediaStreamDestination()}
 audio?.resume()
-for(const m of media)if((m.audio||m.video)&&!m.node&&audio){m.node=audio.createMediaElementSource(m.el);m.node.connect(audio.destination);m.node.connect(bus)}
+for(const m of media)if((m.audio||m.video)&&audio){
+ if(!m.node)m.node=audio.createMediaElementSource(m.el)
+ m.node.disconnect();m.compressor?.disconnect()
+ let output=m.node
+ if(p.compress&&m.video){
+  const comp=m.compressor??=audio.createDynamicsCompressor()
+  comp.threshold.value=-20;comp.ratio.value=3;comp.knee.value=8;comp.attack.value=.006;comp.release.value=.22
+  output.connect(comp);output=comp
+ }
+ output.connect(audio.destination);output.connect(bus)
+}
 if(p.music>=0){let e=media[p.music].el;e.loop=true;e.currentTime=t/24%e.duration;e.volume=musicLevel(p,t);e.play().catch(()=>{})}
 if(p.foley&&t===begin(index))chime();playing=true;$('play').innerHTML=icon('pause');start=performance.now()-t/24*1000;let marker=start
 function tick(){if(!playing||start!==marker)return

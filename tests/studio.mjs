@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story','montage'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story','montage','finish'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -343,4 +343,31 @@ test('trim sliders constrain each source separately across interleaved shots',()
  const clips=[{m:0,offset:1,n:30},{m:1,offset:0,n:50},{m:0,offset:60,n:25},{m:0,offset:105,n:24}]
  assert.deepEqual(structuredClone(env.trimLimits(clips,2,144)),{lo:31,hi:80})
  assert.deepEqual(structuredClone(env.trimLimits(clips,1,90)),{lo:0,hi:40})
+})
+test('multicam tracks isolated microphones and applies source offsets',()=>{
+ const audio=new Float32Array(64000).fill(.5,0,16000)
+ const cams=[{m:0,offset:12,frames:150,levels:env.channelLevels(audio,0,96)},{m:1,offset:0,frames:100,levels:env.channelLevels(audio.map(v=>.5-v),0,96)}]
+ const plan=env.cameraPlan(cams,96,24,'')
+ assert.deepEqual(JSON.parse(JSON.stringify(plan)),[{m:0,n:24,offset:12},{m:1,n:72,offset:24}])
+ assert.equal(env.cameraPlan(cams,96,24,'0 2\n1.5 1')[0].n,36)
+ assert.throws(()=>env.cameraPlan(cams,96,24,'0 2\n2 2\n1 1'))
+ assert.throws(()=>env.cameraPlan(cams,101,24,''))
+})
+test('flat footage stays centered and crops interpolate',()=>{
+ assert.equal(env.autoFocus([{lum:new Uint8Array(1296)}])[0].join(), '0.5,0.5')
+ assert.equal(env.focusPosition([[0,1],[1,0]],.25).join(),'0.25,0.75')
+})
+test('kinetic captions page to final word',()=>{
+ const seen=[]
+ env.kineticLine({measureText:()=>({width:8}),save(){},restore(){},scale(){},fillText(word){seen.push([word,this.fillStyle])}},'one two three four five',95,100,500,'red')
+ assert.deepEqual(seen,[['five','red']])
+})
+test('coverage excludes covered shots and preserves suggested visual',()=>{
+ const out=env.coverageSlots({clips:[{n:120},{n:60,broll:'gate'}],layers:[{cover:true,start:10,end:60}]})
+ assert.equal(out.length,1);assert.equal(out[0].start,129);assert.equal(out[0].prompt,'gate')
+})
+test('finish respects caption locks',()=>{
+ const layer={kind:'text',speech:true,start:0,end:24,keys:[{frame:0,X:50,Y:99}]}
+ const {fixed}=env.finishQuality({clips:[{m:0,n:24,offset:0}],layers:[layer,{...layer,lock:true,keys:structuredClone(layer.keys)}]},env.media)
+ assert.equal(fixed.layers[0].keys[0].Y,82);assert.equal(fixed.layers[1].keys[0].Y,99)
 })
