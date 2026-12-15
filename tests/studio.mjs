@@ -636,3 +636,21 @@ test('Blender shot titles preserve shot offsets and avoid duplicate beats',()=>{
  assert.throws(()=>env.blenderTitles([{n:11,title:'Short'}],'',false))
  assert.throws(()=>env.blenderTitles(Array(33).fill({n:24,title:'Title'}),'',false))
 })
+test('B-roll follows Hindi dialogue and reassigns on trims',()=>{
+ const clips=[{m:1,n:48,offset:0},{m:1,n:48,offset:96}]
+ const assets=[{m:2,tag:'garden',frames:60},{m:3,tag:'बालकनी',frames:60}]
+ const cues=[{start:0,end:1,text:'सुंदर बालकनी'},{start:4,end:5,text:'garden'}]
+ const match=()=>Array.from(env.directorOverlays(clips,assets,[],cues,'garden'),l=>l.m)
+ assert.deepEqual(match(),[3,2])
+ clips[0].offset=48
+ cues.push({start:2,end:3,text:'garden'})
+ assert.deepEqual(match(),[2,3])
+})
+test('B-roll prioritizes a scene match and avoids dark samples and overrun',()=>{
+ const samples=[{time:0,score:70,light:5},{time:3.99,score:45,light:110}]
+ const assets=[{m:1,tag:'garden',frames:96},{m:2,tag:'terrace',frames:96,samples}]
+ const [cover]=env.directorOverlays([{offset:0,n:72,scene:'terrace view'}],assets,[],[],'garden')
+ assert.equal(cover.m,2)
+ assert.equal(cover.sourceIn+cover.end-cover.start,96)
+ assert.match(cover.text,/shot description/)
+})

@@ -55,7 +55,7 @@ if(typeof document!=='undefined'){
 function assemblyPanel(direct){
  let extra={}
 
- panel(direct?'AI Director · v5':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
+ panel(direct?'AI Director · v5':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark B-roll separately. Edit its local tags to match dialogue or scene descriptions. Unmatched clips use even spacing. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
  <div id=assemblyList></div>
  <div class=line><label>Seconds <input id=assemblyTime type=number min=1 max=120 value=15></label><select id=assemblyPace aria-label="Shot length"><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select>
  <select id=assemblyOrder aria-label="Order"><option value=mix>Alternate sources</option><option value=group>Group by source</option></select></div>
@@ -98,7 +98,12 @@ function assemblyPanel(direct){
    role.append(new Option('Main','main'),new Option('B-roll','cover'))
    role.setAttribute('aria-label','Role for '+item.name)
    role.onchange=()=>{check.checked=true;clear()}
-   label.append(role)
+   const tag=document.createElement('input')
+   tag.type='text';tag.maxLength=120;tag.placeholder='Describe this B-roll'
+   tag.value=item.name.replace(/\.[^.]+$/,'').slice(0,120)
+   tag.hidden=true;tag.oninput=clear
+   role.addEventListener('change',()=>{tag.hidden=role.value!=='cover'})
+   label.append(role,tag)
   }
   row.append(label)
   for(const up of [true,false]){
@@ -122,7 +127,7 @@ function assemblyPanel(direct){
  action('assemblyScan',async()=>{
   clear()
   const id=rev,live=()=>id===rev&&apply.isConnected&&box.open
-  const selectedFiles=Array.from(list.querySelectorAll('input:checked'),x=>({cover:x.parentElement.querySelector('select')?.value==='cover',m:+x.value,frames:Math.floor(media[+x.value].el.duration*24)}))
+  const selectedFiles=Array.from(list.querySelectorAll('input:checked'),x=>({cover:x.parentElement.querySelector('select')?.value==='cover',tag:x.parentElement.querySelector('input[type=text]')?.value||'',m:+x.value,frames:Math.floor(media[+x.value].el.duration*24)}))
   const items=selectedFiles.filter(x=>!x.cover),assets=selectedFiles.filter(x=>x.cover)
   if(direct&&(!items.length||assets.some(a=>a.frames<12)))throw Error('Select main footage and use B-roll at least 0.5 seconds long.')
   const mode=direct&&$('arcMode').value,sound=direct&&$('arcSound').checked
@@ -165,6 +170,12 @@ function assemblyPanel(direct){
     if(!live())return
     const src=media[x.m]
     x.samples=await videoSamples(src.file,Math.min(90,Math.max(3,Math.ceil(src.el.duration*3))),src.el.duration,(j,n)=>progress('Video '+(i+1)+' / '+items.length+' · sample '+j+' / '+n))
+   }
+   if(!live())return
+   for(const [i,a] of assets.entries()){
+    if(!live())return
+    const source=media[a.m]
+    a.samples=await videoSamples(source.file,Math.min(24,Math.max(3,Math.ceil(source.el.duration*2))),source.el.duration,(j,n)=>progress('B-roll '+(i+1)+' / '+assets.length+' · '+j+' / '+n))
    }
    if(!live())return
    const targetPace=reference?.style.seconds?Math.round(reference.style.seconds*24):pace
@@ -235,11 +246,10 @@ function assemblyPanel(direct){
      review.append(details)
     }
     const retained=$('fitExisting').checked?fitDirectorLayers(layers(),total):layers()
-    const overlays=directorOverlays(draft,assets,retained)
-    extra={layers:[...overlays,...retained,...directorTitle($('motionIntro').value,total)],foley:sound,duck:sound,cueMode:'cinema'}
+    extra={layers:[...retained,...directorTitle($('motionIntro').value,total)],foley:sound,duck:sound,cueMode:'cinema'}
     if(track)Object.assign(extra,{music:track.m,gain:18})
     const note=document.createElement('p')
-    note.textContent=analyzed+' audio sources analyzed · '+overlays.length+' of '+assets.length+' B-roll clips placed · '+(sound?'Cinema sound on':'Sound cues off')+' · Check dialogue and story roles before export.'
+    note.textContent=analyzed+' audio sources analyzed · '+assets.length+' B-roll clips analyzed · '+(sound?'Cinema sound on':'Sound cues off')+' · Check dialogue and story roles before export.'
     note.textContent+=' '+refined.changes+' trims refined · '+(track?'Music · '+track.name:'Music unchanged')+(cues.length?' · Subtitle boundaries take priority over audio analysis.':'')
     note.textContent+=' · '+(chosen.passes||0)+' correction passes'+(syncNote?' · '+syncNote+' · '+(chosen.synced||0)+' cuts moved':'')
     review.append(note)
@@ -252,15 +262,20 @@ function assemblyPanel(direct){
    review.append(heading,preview)
    const audit=document.createElement('p')
    if(direct)review.append(audit)
-   const originalLayers=extra.layers
+   const originalLayers=direct?extra.layers:[]
+   const coverage=document.createElement('p')
+   if(assets.length)review.append(coverage)
    const controls=[]
    function update(){
     if(direct){
+     const covers=directorOverlays(draft,assets,originalLayers,cues,brief)
+     extra.layers=[...covers,...originalLayers]
+     coverage.textContent=covers.length+' of '+assets.length+' placed · '+covers.map(l=>media[l.m].name+' at '+(l.start/24).toFixed(1)+'s · '+l.text+' · source '+(l.sourceIn/24).toFixed(1)+'s').join(' / ')
      if($('directorSubs').checked){
       apply.disabled=true
       try{
        const captions=directorCaptions(draft,items[0].m,cues,words)
-       extra.layers=[...originalLayers,...captions]
+       extra.layers=[...extra.layers,...captions]
        apply.disabled=false
       }catch(e){report(e.message);return}
      }
@@ -383,7 +398,44 @@ function directArc(clips,mode){
   return {...c,beat:c.beat||arc[phase],transition,Push:[8,3,6,4,2][phase]}
  })
 }
-function directorOverlays(clips,assets,existing){
+function assignCoverage(slots,clips,assets,cues,brief){
+ const pairs=[],chosen=[],taken=new Set(),used=new Set()
+ const share=(a,b)=>[...a].filter(w=>b.has(w)).length
+ const wanted=briefWords(brief)
+ const tags=assets.map(a=>briefWords(a.tag||''))
+ for(const slot of slots){
+  const c=clips[slot.i]
+  const speech=briefWords(cues.filter(q=>q.start*24<c.offset+c.n&&q.end*24>c.offset).map(q=>q.text).join(' '))
+  const scene=briefWords([c.scene,c.broll,c.title,c.beat].filter(Boolean).join(' '))
+  tags.forEach((words,i)=>{
+   const dialogue=share(words,speech),visual=share(words,scene)
+   const score=dialogue*8+visual*5+share(words,wanted)
+   if(score)pairs.push({slot,i,score,reason:dialogue?'dialogue':visual?'shot description':'brief'})
+  })
+ }
+ function add(slot,i,reason){
+  taken.add(slot);used.add(i);chosen.push({slot,asset:assets[i],reason})
+ }
+ for(const p of pairs.sort((a,b)=>b.score-a.score)){
+  if(!taken.has(p.slot)&&!used.has(p.i))add(p.slot,p.i,p.reason)
+ }
+ const free=slots.filter(s=>!taken.has(s)),rest=assets.map((_,i)=>i).filter(i=>!used.has(i))
+ const count=Math.min(free.length,rest.length)
+ for(let j=0;j<count;j++)add(free[Math.floor((j+.5)*free.length/count)],rest[j],'spacing')
+ return chosen.sort((a,b)=>a.slot.start-b.slot.start)
+}
+function coverStart(asset,span){
+ let best=-Infinity,start=0
+ for(const sample of asset.samples||[]){
+  const offset=Math.max(0,Math.min(asset.frames-span,Math.round(sample.time*24-span/2)))
+  const nearby=asset.samples.filter(x=>x.time*24>=offset&&x.time*24<offset+span)
+  if(!nearby.length)continue
+  const score=nearby.reduce((sum,x)=>sum+x.score-(x.light<22||x.light>235?80:0),0)/nearby.length
+  if(score>best){best=score;start=offset}
+ }
+ return start
+}
+function directorOverlays(clips,assets,existing,cues=[],brief=''){
  const slots=[]
  let start=0
  for(const [i,c] of clips.entries()){
@@ -393,11 +445,9 @@ function directorOverlays(clips,assets,existing){
   }
   start=end
  }
- const count=Math.min(slots.length,assets.length)
- return Array.from({length:count},(_,j)=>{
-  const slot=slots[Math.floor((j+.5)*slots.length/count)],asset=assets[j]
+ return assignCoverage(slots,clips,assets,cues,brief).map(({slot,asset,reason})=>{
   const span=Math.min(slot.n,asset.frames),key={...base,X:50,Y:50,Size:100}
-  return {id:uid(),kind:'video',cover:true,m:asset.m,text:'Director · '+clips[slot.i].beat,start:slot.start,end:slot.start+span,ease:'Smooth',
+  return {id:uid(),kind:'video',cover:true,m:asset.m,sourceIn:coverStart(asset,span),text:'Director · '+clips[slot.i].beat+' · '+reason,start:slot.start,end:slot.start+span,ease:'Smooth',
    keys:[{...key,frame:0,Opacity:0},{...key,frame:4},{...key,frame:span-5,Size:105},{...key,frame:span-1,Size:105,Opacity:0}]}
  })
 }
