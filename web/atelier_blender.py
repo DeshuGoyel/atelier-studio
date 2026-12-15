@@ -160,16 +160,30 @@ def build(manifest, output):
             if abs(movie.fps-24) > .001:
                 raise ValueError('Convert video to constant 24 fps first')
             trim(movie)
-            if row in data.get('a',[[]])[0]:
-                sound = strips.new_sound(name,str(path),1,start-offset)
-                if sound.frame_duration > offset:
-                    sound.frame_offset_start = offset
-                    sound.frame_final_duration = min(n,sound.frame_duration-offset)
-                    sound.volume = min(1,max(0,float(row.get('volume',1))))
-                else:
-                    strips.remove(sound)
         scene.timeline_markers.new('Shot %02d'%(i+1),frame=start)
         cursor += n
+    # Cutaways may split picture strips while narration remains continuous.
+    tracks=data.get('a') or [[]]
+    if len(tracks)!=1 or len(tracks[0])>1000:
+        raise ValueError('Expected one primary audio track')
+    allowed={row['src'] for row in data['v'][0]}
+    previous=0
+    for row in tracks[0]:
+        name=row['src']
+        n,offset,at=row['dur'],row['offset'],row['start']
+        if name not in allowed or not all(type(x) is int for x in (n,offset,at)) or n<1 or at<previous or offset<0 or at+n>cursor:
+            raise ValueError('Invalid primary audio range')
+        previous=at+n
+        path=(root/name).resolve()
+        if path.suffix.lower() in {'.png','.jpg','.jpeg','.webp'}:
+            continue
+        sound=strips.new_sound(name,str(path),1,at+1-offset)
+        if sound.frame_duration>offset:
+            sound.frame_offset_start=offset
+            sound.frame_final_duration=min(n,sound.frame_duration-offset)
+            sound.volume=min(1,max(0,float(row.get('volume',1))))
+        else:
+            strips.remove(sound)
     scene.frame_start,scene.frame_end = 1,cursor
     if data.get('openingTitle'):
         opening_title(strips,data['openingTitle'],w,h,cursor,data.get('cameraMove')=='orbit',data.get('titleDepth') is True)

@@ -660,3 +660,19 @@ test('B-roll suggestions preserve user terms and deduplicate across scripts',()=
  assert.equal(tags[1].length,119)
  assert.throws(()=>env.mergeCoverTags(['garden'],[]))
 })
+test('local cutaways avoid primary trims and other cutaways, skip dark samples',()=>{
+ const clips=[{m:1,n:96,offset:0},{m:1,n:96,offset:200}]
+ const sources=[{m:1,frames:420,samples:[{time:5,score:51,light:100},{time:7,score:90,light:0},{time:15,score:45,light:90}]}]
+ const rows=env.spareCutaways(clips,sources)
+ assert.equal(rows.length,2)
+ assert.ok(rows[0].offset>=96&&rows[0].offset+rows[0].n<=200)
+ assert.ok(rows[1].offset>=296&&rows[1].offset+rows[1].n<=420)
+ const layer=env.spareLayer(rows[0])
+ assert.equal(layer.sourceIn,rows[0].offset)
+ assert.equal(layer.end-layer.start,48)
+ assert.equal(env.spareCutaways(clips,sources,[{kind:'video',m:1}]).length,0)
+ assert.equal(env.spareCutaways(clips,sources,[{cover:true,start:0,end:192}]).length,0)
+})
+test('local cutaways leave fully used media alone',()=>{
+ assert.equal(env.spareCutaways([{m:0,n:120,offset:0}],[{m:0,frames:120,samples:[{time:2,light:90,score:90}]}]).length,0)
+})

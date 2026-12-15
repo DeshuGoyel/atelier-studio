@@ -68,7 +68,7 @@ function assemblyPanel(direct){
  <label><input type=checkbox id=assemblySilent> Mute original clips and keep project music</label>
  <p class=tip>Applying replaces the main track. Existing layers stay fixed. Undo restores the previous cut.</p>
  <div class=line><button id=assemblyScan class=accent>Build reel</button><button id=assemblyStop disabled>Stop scan</button><button id=assemblyApply disabled>Apply to timeline</button></div>
- ${direct?'<label><input type=checkbox id=fitExisting> Trim unlocked layers to the cut and remove layers starting beyond it · Undo available</label><label><input type=checkbox id=autoRender> Build, apply and render WebM automatically · up to 60s at preview resolution</label><p class=tip>Skips trim review. The cut stays editable even if rendering fails. Undo restores the previous timeline. For silent footage select Mute original clips.</p>':''}
+ ${direct?'<label><input type=checkbox id=spareRoll> Fill gaps with unused main footage · local, muted cutaways. Review for relevance.</label><label><input type=checkbox id=fitExisting> Trim unlocked layers to the cut and remove layers starting beyond it · Undo available</label><label><input type=checkbox id=autoRender> Build, apply and render WebM automatically · up to 60s at preview resolution</label><p class=tip>Skips trim review. The cut stays editable even if rendering fails. Undo restores the previous timeline. For silent footage select Mute original clips.</p>':''}
  <div id=assemblyReview></div>`)
  const box=$('box'),list=$('assemblyList'),apply=$('assemblyApply'),review=$('assemblyReview'),stop=$('assemblyStop'),model=$('assemblyModel')
  let rev=0,draft,vision=false,metrics
@@ -287,13 +287,15 @@ function assemblyPanel(direct){
    if(direct)review.append(audit)
    const originalLayers=direct?extra.layers:[]
    const coverage=document.createElement('p')
-   if(assets.length)review.append(coverage)
+   if(direct&&(assets.length||$('spareRoll').checked))review.append(coverage)
    const controls=[]
    function update(){
     if(direct){
      const covers=directorOverlays(draft,assets,originalLayers,cues,brief)
+     const assigned=covers.length
+     if($('spareRoll').checked)covers.push(...spareCutaways(draft,items,[...covers,...originalLayers],cues).map(spareLayer))
      extra.layers=[...covers,...originalLayers]
-     coverage.textContent=covers.length+' of '+assets.length+' placed · '+covers.map(l=>media[l.m].name+' at '+(l.start/24).toFixed(1)+'s · '+l.text+' · source '+(l.sourceIn/24).toFixed(1)+'s').join(' / ')
+     coverage.textContent=assigned+' of '+assets.length+' B-roll placed · '+(covers.length-assigned)+' local cutaways · '+covers.map(l=>media[l.m].name+' at '+(l.start/24).toFixed(1)+'s · '+l.text+' · source '+(l.sourceIn/24).toFixed(1)+'s').join(' / ')
      if($('directorSubs').checked){
       apply.disabled=true
       try{
@@ -790,4 +792,50 @@ async function verifyRecording(blob,report,video,button){
   video.pause();video.controls=true;video.playbackRate=rate;video.muted=previous
   if(live())button.disabled=false
  }
+}
+
+// Choose disjoint unused source ranges. All intervals are half-open at 24 fps.
+function spareCutaways(clips,sources,layers=[],cues=[]){
+ const result=[]
+ const used=new Map(sources.map(s=>[s.m,clips.filter(c=>c.m===s.m).map(c=>[c.offset,c.offset+c.n])]))
+ const unavailable=new Set(layers.filter(l=>!l.mute&&l.kind==='video').map(l=>l.m))
+ let cursor=0,until=0
+ for(const [i,c] of clips.entries()){
+  const first=cursor
+  cursor+=c.n
+  if(result.length>=12||c.n<36||first<until||layers.some(l=>l.cover&&!l.mute&&l.start<cursor&&l.end>first))continue
+  if(clips.length>2&&(i===0||i===clips.length-1))continue
+  const source=sources.find(s=>s.m===c.m)
+  if(!source||unavailable.has(c.m))continue
+  const blocked=used.get(c.m)
+  const duration=Math.min(60,Math.floor(c.n*.5))
+  const speech=cues.filter(q=>q.start*24<c.offset+c.n&&q.end*24>c.offset).map(q=>q.text).join(' ')
+  const terms=briefWords([speech,c.scene,c.broll,c.title].filter(Boolean).join(' '))
+  let best
+  for(const s of source.samples){
+   if(!Number.isFinite(s.score)||s.light<25||s.light>230)continue
+   const center=Math.floor(s.time*24)
+   const gapStart=blocked.reduce((n,[a,b])=>b<=center?Math.max(n,b):n,0)
+   const gapEnd=blocked.reduce((n,[a,b])=>a>center?Math.min(a,n):n,source.frames)
+   const n=Math.min(duration,gapEnd-gapStart)
+   if(n<18||center<0||center>=source.frames)continue
+   const offset=Math.max(gapStart,Math.min(gapEnd-n,center-Math.floor(n/2)))
+   if(blocked.some(([a,b])=>a<offset+n&&b>offset))continue
+   const related=cues.some(q=>q.start*24<offset+n&&q.end*24>offset&&[...briefWords(q.text)].some(w=>terms.has(w)))
+   const score=s.score+n*.35+(related?35:0)-Math.min(20,Math.abs(center-c.offset)/120)
+   if(!best||score>best.score)best={m:c.m,offset,n,score,related}
+  }
+  if(!best)continue
+  const start=first+Math.floor((c.n-best.n)/2)
+  blocked.push([best.offset,best.offset+best.n])
+  result.push({...best,start,shot:i})
+  until=start+best.n+24
+ }
+ return result
+}
+function spareLayer(c){
+ const key={...base,X:50,Y:50,Size:100}
+ return {id:uid(),kind:'video',cover:true,m:c.m,sourceIn:c.offset,start:c.start,end:c.start+c.n,
+  text:'Unused footage · '+(c.related?'dialogue match':'visual quality'),ease:'Smooth',
+  keys:[{...key,frame:0,Opacity:0},{...key,frame:4},{...key,frame:c.n-5},{...key,frame:c.n-1,Opacity:0}]}
 }

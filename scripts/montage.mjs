@@ -14,7 +14,7 @@ const director=args.includes('--director')
 if((brief&&!srt)||(srt&&(!director||inputs.length!==1)))throw Error('Use --srt=source.srt with --director and one video for transcript editing.')
 const target=Number(seconds)*24
 const blend=args.includes('--blend'),mix=!args.includes('--group'),mute=args.includes('--mute')
-if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--director','--blend','--group','--mute','--slow','--landscape','--uhd'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--group] [--slow] [--landscape] [--uhd] [--mute] [--blend]')
+if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--director','--blend','--group','--mute','--slow','--landscape','--uhd','--cutaways'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--group] [--slow] [--landscape] [--uhd] [--cutaways] [--mute] [--blend]')
 const output=resolve(file),manifest=output+'.cuts.json'
 for(const f of [output,manifest,output+'.report.json',...srt?[output+'.srt']:[],...blend?[output+'.blend']:[]])if(existsSync(f))throw Error('Choose a new output filename')
 if(new Set(inputs.map(x=>basename(x).toLowerCase())).size!==inputs.length)throw Error('Use unique source names')
@@ -59,6 +59,7 @@ if(director&&!mute&&!srt){
 }
 if(director)ctx.rankCuts(variants,sources,pace,cues,brief)
 const rows=director?variants[0].rows:ctx.reelPlan(sources,target,pace,mix)
+const cutaways=args.includes('--cutaways')?ctx.spareCutaways(rows,sources,[],cues):[]
 const captions=srt?ctx.mapCaptions(cues,rows,0):[]
 const stamp=f=>new Date(Math.round(f*1000/24)).toISOString().slice(11,23).replace('.',',')
 const uhd=args.includes('--uhd')
@@ -67,9 +68,14 @@ const filters=[],labels=[],video=[],sound=[]
 const audio=!mute&&sources.some(s=>s.audio)
 for(const [i,{m,start,offset,n}] of rows.entries()){
  const row={src:basename(inputs[m]),start,offset,dur:n,stream:0}
- video.push(row)
+ const cover=cutaways.find(x=>x.shot===i)
+ const parts=cover?[{...row,dur:cover.start-start},{...row,start:cover.start,offset:cover.offset,dur:cover.n},{...row,start:cover.start+cover.n,offset:offset+cover.start+cover.n-start,dur:start+n-cover.start-cover.n}]:[row]
  const span=n/24
- filters.push('['+m+':v:0]fps=24,trim=start_frame='+offset+':end_frame='+(offset+n)+',setpts=PTS-STARTPTS,scale='+w+':'+h+':force_original_aspect_ratio=decrease:force_divisible_by=2,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v'+i+']')
+ for(const [j,part] of parts.entries()){
+  video.push(part)
+  filters.push('['+m+':v:0]fps=24,trim=start_frame='+part.offset+':end_frame='+(part.offset+part.dur)+',setpts=PTS-STARTPTS,scale='+w+':'+h+':force_original_aspect_ratio=decrease:force_divisible_by=2,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[part'+i+'_'+j+']')
+ }
+ filters.push(parts.map((_,j)=>'[part'+i+'_'+j+']').join('')+'concat=n='+parts.length+':v=1:a=0[v'+i+']')
  if(audio){
   let a='anullsrc=r=48000:cl=stereo'
   if(sources[m].audio){
@@ -101,6 +107,6 @@ if(director){
 
 if(captions.length)writeFileSync(output+'.srt',captions.map((c,i)=>[i+1,stamp(c.start)+' --> '+stamp(c.end),c.text].join('\n')).join('\n\n')+'\n',{flag:'wx'})
 const elapsed=(performance.now()-started)/1000
-const report={width:w,height:h,inputSeconds:sources.reduce((n,s)=>n+s.duration,0),captionCount:captions.length,sourceCues:cues.length,elapsed,minuteTimingMet:director&&target===1440&&elapsed<=60,audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio}
+const report={cutaways,width:w,height:h,inputSeconds:sources.reduce((n,s)=>n+s.duration,0),captionCount:captions.length,sourceCues:cues.length,elapsed,minuteTimingMet:director&&target===1440&&elapsed<=60,audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio}
 writeFileSync(output+'.report.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)

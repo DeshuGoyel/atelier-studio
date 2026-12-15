@@ -310,3 +310,8 @@ In AI Director, mark imported videos as B-roll. Edit the filename-derived tags u
 
 ### Optional visual B-roll tags
 In AI Director, mark 1–12 selected videos as B-roll. Choose Suggest B-roll tags and approve the paid vision request. The browser assembles three sampled frames per clip into one JPEG strip. The tagging request excludes filenames, audio, existing tags and the editing brief. OpenAI returns suggested English and Hindi keywords. Review the editable fields before building a cut. Local matching works without vision. Sampling can miss short events. A server-side OpenAI key is required for suggestions.
+
+### Local cutaways from unused footage
+In AI Director enable **Fill gaps with unused main footage**. This opt-in pass looks for unused portions of the same source, ranks sampled windows by exposure, visual detail and shared subtitle terms, and places up to 12 muted, editable overlays. Shots with existing coverage are left alone. No external generation call is made by this feature. Review the inserts before sharing, particularly when the source already contains titles or dialogue.
+
+Local CLI example: `node scripts/montage.mjs reel.mp4 12 source.mp4 --director --slow --cutaways --blend`. Blender requires 24 fps originals in the output folder. The CLI uses hard picture cuts and keeps narration on its own audio track. Use the updated Blender importer for these manifests. The browser's primary-only cut list importer does not reconstruct separate audio edits.
