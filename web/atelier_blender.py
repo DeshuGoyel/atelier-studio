@@ -2,11 +2,11 @@
 import bpy, json, sys
 from pathlib import Path
 
-def opening_title(editor, text, width, height, total, orbit=False, depth=False):
+def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title'):
     if not isinstance(text,str) or not text.strip() or len(text)>50:
         raise ValueError('Use 1–50 characters for the opening title')
     from mathutils import Vector
-    title=bpy.data.scenes.new('ATELIER • title')
+    title=bpy.data.scenes.new('ATELIER • '+label)
     title.render.engine='CYCLES'
     title.cycles.samples=12
     title.cycles.use_denoising=False
@@ -54,7 +54,7 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False):
         obj.location.y=y
         obj.scale=(fit*scale,)*3
         for field in ('rotation_euler','location','scale'):
-            obj.keyframe_insert(data_path=field,frame=frame)
+            obj.keyframe_insert(data_path=field,frame=1+round((frame-1)*(title.frame_end-1)/71))
     if depth:
         # The backing sits in camera space behind the animated type.
         mesh=bpy.data.meshes.new('Backing geometry')
@@ -103,12 +103,13 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False):
             for f,size in [(1,.01),(max(2,title.frame_end//3),1),(title.frame_end,.65)]:
                 rule.scale.x=size
                 rule.keyframe_insert(data_path='scale',frame=f)
-    strip=editor.new_scene('Opening title',title,3,1)
+    strip=editor.new_scene(label,title,3,start)
+    strip.frame_final_duration=title.frame_end
     strip.blend_type='ALPHA_OVER'
     if title.frame_end>14:
         for frame,value in [(1,0),(6,1),(title.frame_end-6,1),(title.frame_end,0)]:
             strip.blend_alpha=value
-            strip.keyframe_insert(data_path='blend_alpha',frame=frame)
+            strip.keyframe_insert(data_path='blend_alpha',frame=start+frame-1)
 
 def build(manifest, output):
     root = manifest.parent.resolve()
@@ -172,6 +173,20 @@ def build(manifest, output):
     scene.frame_start,scene.frame_end = 1,cursor
     if data.get('openingTitle'):
         opening_title(strips,data['openingTitle'],w,h,cursor,data.get('cameraMove')=='orbit',data.get('titleDepth') is True)
+    title_end=min(72,cursor) if data.get('openingTitle') else 0
+    captions=data.get('shotTitles',[])
+    if not isinstance(captions,list) or len(captions)>32:
+        raise ValueError('Use up to 32 shot titles')
+    for item in captions:
+        index=item['shot']
+        if type(index) is not int or not 0<=index<len(data['v'][0]):
+            raise ValueError('Invalid shot number')
+        row=data['v'][0][index]
+        first=row['start']
+        if first<title_end or row['dur']<12:
+            raise ValueError('Titles must be ordered, non-overlapping and at least 12 frames long')
+        title_end=first+min(row['dur'],72)
+        opening_title(strips,item['text'],w,h,row['dur'],data.get('cameraMove')=='orbit',data.get('titleDepth') is True,first+1,'Shot %02d title'%(index+1))
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)

@@ -629,3 +629,10 @@ test('reference rhythm repeats unequal intervals and preserves source bounds',()
  assert.ok(rows.every((r,i)=>r.m===4&&r.offset+r.n<=300&&(!i||r.offset>=rows[i-1].offset+rows[i-1].n)))
  assert.throws(()=>env.referenceRows(source,301,[{seconds:1}]))
 })
+test('Blender shot titles preserve shot offsets and avoid duplicate beats',()=>{
+ const clips=[{n:72,beat:'Hook'},{n:24,beat:'Detail'},{n:24,beat:'Detail'},{n:24,title:'  Visit  ',beat:'Close'}]
+ assert.deepEqual(Array.from(env.blenderTitles(clips,'Intro',true),x=>[x.shot,x.text]),[[1,'Detail'],[3,'Visit']])
+ assert.equal(env.blenderTitles(clips,'',false).length,1)
+ assert.throws(()=>env.blenderTitles([{n:11,title:'Short'}],'',false))
+ assert.throws(()=>env.blenderTitles(Array(33).fill({n:24,title:'Title'}),'',false))
+})
