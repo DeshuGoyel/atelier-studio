@@ -46,7 +46,7 @@ async function waitForOverlays(){
   if(v.seeking)await once(v,'seeked',()=>{})
  }))
 }
-async function exactLocal(factor=1){
+async function exactLocal(factor=1,started=null){
  const reason=exactLimit(p,duration())
  if(reason)return notice(reason)
  const original=[cv.width,cv.height]
@@ -152,6 +152,11 @@ async function exactLocal(factor=1){
   const blob=muxLocal(chunks,w,h,frames*1000/24,hasSound)
   const metrics=recordingMetrics(latestDirectorRun,p.clips,(performance.now()-began)/1000,blob.size,w,h,auditFilm(p,media).length,true)
   Object.assign(metrics,{audioExpected:hasSound,encodedFrames:frames,mode:'WebCodecs'})
+  if(started!==null){
+   metrics.automaticSeconds=(performance.now()-started)/1000
+   metrics.withinMinute=metrics.automaticSeconds<=60
+   metrics.verifiedWithinMinute=null
+  }
   restore()
   $('box').close()
   popup('<h3>Frame-by-frame export ready</h3><p>'+frames+' frames · '+w+' × '+h+'</p><video controls style="width:100%"></video><button id=download class=accent>Download WebM</button> <button id=gpu>Cloud MP4</button><small id=gpuResult></small>')
@@ -159,6 +164,11 @@ async function exactLocal(factor=1){
   video.src=URL.createObjectURL(blob)
   $('download').onclick=()=>download(blob,'ATELIER-Exact.webm')
   $('gpu').onclick=()=>gpuExport(blob)
+  if(started!==null){
+   const note=document.createElement('p')
+   note.textContent='Automatic cut and render · '+metrics.automaticSeconds.toFixed(2)+'s · excludes import and playback checks. Review before sharing.'
+   $('box').append(note)
+  }
   showMetrics(metrics,blob,video)
  }catch(e){if(live())report(e.message+' · Try standard export.')}
  finally{for(const x of [ve,ae])if(x&&x.state!=='closed')x.close();restore()}

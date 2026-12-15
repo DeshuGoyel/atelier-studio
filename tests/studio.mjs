@@ -563,3 +563,24 @@ test('WebM emits optional stereo Opus and VP8 tracks',async()=>{
   assert.equal(bytes.includes('OpusHead'),audio)
  }
 })
+test('automatic Director render preflight blocks conflicting settings',()=>{
+ const codecs={VideoEncoder:true,AudioEncoder:true}
+ assert.equal(env.directorExportLimit({foley:true},1440,false,codecs),'')
+ assert.match(env.directorExportLimit({},1441,false,codecs),/1440/)
+ assert.match(env.directorExportLimit({},120,true,codecs),/B-roll/)
+ assert.match(env.directorExportLimit({},120,false,{}),/WebCodecs/)
+ assert.match(env.directorExportLimit({compress:true},120,false,codecs),/compression/)
+})
+test('queued close of progress dialog leaves new result playable',()=>{
+ const listeners=new Set(),box={open:true,append(){},addEventListener(_,fn){listeners.add(fn)},removeEventListener(_,fn){listeners.delete(fn)}}
+ const video={isConnected:true,play(){},pause(){},load(){},src:'blob:qa',removeAttribute(){this.src=''}}
+ const ctx={document:{createElement(){return {}}},$:()=>box,URL:{revokeObjectURL(){}}}
+ vm.runInNewContext(env.showMetrics.toString(),ctx)
+ ctx.showMetrics({recordingSeconds:1,planningSeconds:null,combinedSeconds:null},{size:1},video)
+ for(const fn of listeners)fn()
+ assert.equal(video.src,'blob:qa')
+ box.open=false
+ for(const fn of listeners)fn()
+ assert.equal(video.src,'')
+ assert.equal(listeners.size,0)
+})

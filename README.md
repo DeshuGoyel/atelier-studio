@@ -281,3 +281,6 @@ Choose Verify playback and audio after recording a WebM. Leave the dialog open f
 
 ### Frame-by-frame WebM
 Choose Export → Frame-by-frame WebM in a WebCodecs-enabled browser. The local VP8 exporter supports up to 1,440 frames at 24 fps and 2,073,600 pixels per frame. It mixes primary clip audio, music and cinema cues into stereo Opus. Mute silent videos. Audio decoding is limited to 100 MB and five minutes per source. Use real-time export for compression or soft cues. The 60-second timeline limit does not guarantee 60-second processing.
+
+### Automatic Director render
+Import videos, open AI Director and choose the duration. Enable **Build, apply and render WebM automatically** and choose **Build reel**. This skips trim review and replaces the main track with an editable cut. Undo restores the prior timeline. B-roll generation review and automatic rendering are mutually exclusive. Local styling requires no paid model. The automatic timer measures planning through WebM assembly, excluding import, download and playback verification. Use Verify playback before downloading the benchmark JSON. A verified timing result requires exact playback frame count, zero dropped frames and no playback warnings. It does not measure editorial quality.

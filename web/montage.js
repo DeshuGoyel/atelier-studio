@@ -67,6 +67,7 @@ function assemblyPanel(direct){
  <label><input type=checkbox id=assemblySilent> Mute original clips and keep project music</label>
  <p class=tip>Applying replaces the main track. Existing layers stay fixed. Undo restores the previous cut.</p>
  <div class=line><button id=assemblyScan class=accent>Build reel</button><button id=assemblyStop disabled>Stop scan</button><button id=assemblyApply disabled>Apply to timeline</button></div>
+ ${direct?'<label><input type=checkbox id=autoRender> Build, apply and render WebM automatically · up to 60s at preview resolution</label><p class=tip>Skips trim review. The cut stays editable even if rendering fails. Undo restores the previous timeline. For silent footage select Mute original clips.</p>':''}
  <div id=assemblyReview></div>`)
  const box=$('box'),list=$('assemblyList'),apply=$('assemblyApply'),review=$('assemblyReview'),stop=$('assemblyStop'),model=$('assemblyModel')
  let rev=0,draft,vision=false,metrics
@@ -128,6 +129,11 @@ function assemblyPanel(direct){
   const mood=direct&&$('directorMood').value,subs=direct&&$('arcSubs').files[0]
   if(subs&&(items.length!==1||subs.size>1000000))throw Error('Use one main source and an SRT under 1 MB.')
   const total=Number($('assemblyTime').value)*24,pace=Number($('assemblyPace').value),mix=$('assemblyOrder').value==='mix',silent=$('assemblySilent').checked
+  const auto=direct&&$('autoRender').checked
+  if(auto){
+   const reason=directorExportLimit(p,total,$('nextCoverage').checked,window)
+   if(reason)throw Error(reason)
+  }
   const brief=$('assemblyBrief').value.trim(),ref=$('assemblyRef').files[0]
   if(direct&&items.length===1){
    if(!Number.isInteger(total)||total<24||total>Math.min(2880,items[0].frames))throw Error('Choose 1–120 seconds within your main source duration.')
@@ -282,9 +288,14 @@ function assemblyPanel(direct){
    const summary=document.createElement('p')
    summary.textContent='Benchmark · '+metrics.sourceSeconds.toFixed(1)+'s main footage → '+metrics.selectedSeconds.toFixed(1)+'s cut · '+metrics.planningSeconds.toFixed(2)+'s planning. Export after applying to measure recording time. Import and review excluded.'
    review.append(summary)
+   if(auto&&live()&&!apply.disabled){
+    applyCut()
+    await exactLocal(1,began)
+   }
   }catch(e){if(live())throw e}finally{stop.disabled=true}
  })
- apply.onclick=()=>{if(draft){pause()
+ apply.onclick=applyCut
+ function applyCut(){if(draft){pause()
   const remember=direct&&$('learnDirector').checked
   const settings=remember&&Object.fromEntries(['directorMood','assemblyPace','arcMode','cutPick'].map(k=>[k,$(k).value]))
   const coverage=direct&&$('nextCoverage').checked
@@ -292,6 +303,12 @@ function assemblyPanel(direct){
   latestDirectorRun=metrics
   if(coverage)$('videoQuick').click()
   if(remember)try{studioStorage.directorTaste=JSON.stringify([...history,settings].slice(-12))}catch{notice('Cut applied. Settings could not be saved.')}}}
+}
+
+function directorExportLimit(project,total,coverage,platform){
+ if(coverage)return 'Choose automatic export or B-roll review, one at a time.'
+ if(!platform.VideoEncoder||!platform.AudioEncoder)return 'Automatic export requires WebCodecs. Turn it off to build an editable cut.'
+ return exactLimit({...project,foley:false},total)
 }
 
 function trimLimits(draft,index,frames){
@@ -567,7 +584,13 @@ function showMetrics(report,blob,video){
   verify.textContent='Verify playback and audio · real time'
   verify.onclick=()=>verifyRecording(blob,report,video,verify)
   $('box').append(verify)
-  $('box').addEventListener('close',()=>{video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load()},{once:true})
+  const dialog=$('box')
+  function release(){
+   if(dialog.open&&video.isConnected)return
+   dialog.removeEventListener('close',release)
+   video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load()
+  }
+  dialog.addEventListener('close',release)
  }
 }
 
@@ -622,6 +645,7 @@ async function verifyRecording(blob,report,video,button){
   const q=video.getVideoPlaybackQuality?.()
   const check=checkPlayback(report,video.currentTime,q?.totalVideoFrames??null,q?.droppedVideoFrames??null,audioState)
   report.playback=check
+  report.verifiedWithinMinute=report.withinMinute===true&&check.warnings.length===0&&check.frames===check.expectedFrames&&check.dropped===0
   button.textContent=check.seconds.toFixed(2)+'s · '+(check.frames??'Unknown')+' playback frames · Audio '+audioState+' · '+(check.warnings.join(' / ')||'Checks passed')
  }catch{if(live())button.textContent='Playback check failed · retry'}
  finally{
