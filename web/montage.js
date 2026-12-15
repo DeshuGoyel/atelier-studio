@@ -147,6 +147,25 @@ function assemblyPanel(direct){
   for(const x of a.planners||[])model.add(new Option(x.label,x.id))
  }).catch(()=>{})
  stop.onclick=()=>{clear();stop.disabled=true;report('Stopped. Your timeline is unchanged.')}
+ if(direct){
+  const preset=document.createElement('button')
+  preset.textContent='Prepare 90s → 60s local benchmark'
+  $('assemblyScan').before(preset)
+  preset.onclick=()=>{
+   const main=Array.from(list.querySelectorAll('input:checked')).filter(x=>x.parentElement.querySelector('select').value==='main').map(x=>media[+x.value])
+   const reason=benchmarkInputs(main)
+   if(reason)return report(reason)
+   const limit=directorExportLimit(p,1440,false,window)
+   if(limit)return report(limit)
+   clear()
+   $('assemblyTime').value=60
+   model.selectedIndex=0
+   $('assemblyOrder').value='group'
+   for(const key of ['assemblySilent','autoSpeech','nextCoverage'])$(key).checked=false
+   for(const key of ['autoRender','arcFix','quietDirector'])$(key).checked=true
+   report('Ready · local editing, original audio and automatic WebM export. Direct first cut replaces the timeline. After export, verify playback before downloading the benchmark.')
+  }
+ }
  action('assemblyScan',async()=>{
   clear()
   const id=rev,live=()=>id===rev&&apply.isConnected&&box.open
@@ -698,6 +717,34 @@ function directorCaptions(clips,m,cues,words){
 // Run data is session-only and contains no filenames, prompts or captions.
 let latestDirectorRun=null
 function cutSignature(clips){return JSON.stringify(clips.map(c=>[c.m,c.offset,c.n]))}
+function benchmarkInputs(main){
+ if(!main.length||main.length>24)return 'Select 1–24 main videos.'
+ const ids=new Set()
+ let frames=0
+ for(const {el,file} of main){
+  const id=JSON.stringify([file.name,file.size,file.lastModified])
+  if(ids.has(id))return 'Repeated main file. Select each source once.'
+  ids.add(id)
+  if(!Number.isFinite(el.duration)||el.duration<.5)return 'Each main source needs at least half a second.'
+  frames+=Math.floor(el.duration*24)
+ }
+ return frames<2160?'Add '+(Math.ceil((2160-frames)/24*10)/10)+'s more main footage for the 90s benchmark. B-roll is excluded.':''
+}
+function minuteReview(r){
+ const reasons=[]
+ if(!(r.sourceSeconds>=90))reasons.push('Need 90s of matching main footage')
+ if(r.outputTargetSeconds!==60||r.targetFps!==24)reasons.push('Expected a 60s cut at 24 fps')
+ if(!Number.isFinite(r.automaticSeconds)||r.automaticSeconds<=0)reasons.push('Automatic run time unavailable')
+ else if(r.automaticSeconds>60)reasons.push('Processing exceeded 60s')
+ if(r.issueCount!==0)reasons.push('Timeline warnings')
+ if(!r.playbackReachedEnd||!r.bytes||r.encodedFrames!==1440)reasons.push('Incomplete encode')
+ if(!r.playback)reasons.push('Verify playback and audio')
+ else{
+  if(r.playback.frames!==1440||r.playback.dropped!==0||r.playback.warnings.length)reasons.push('Playback checks failed')
+  if(!r.audioExpected||r.playback.audioState!=='decoded')reasons.push('Audible audio unconfirmed')
+ }
+ return {technicalPass:!reasons.length,reasons,sourceProvenance:'Unverified',editorialQuality:'Requires human review'}
+}
 function directorMetrics(items,clips,route,seconds){
  return {sourceCount:items.length,sourceSeconds:items.reduce((a,c)=>a+c.frames,0)/24,
   selectedSeconds:clips.reduce((a,c)=>a+c.n,0)/24,shotCount:clips.length,
@@ -716,10 +763,18 @@ function recordingMetrics(run,clips,elapsed,bytes,width,height,issues,finished){
 }
 function showMetrics(report,blob,video){
  const note=document.createElement('p'),button=document.createElement('button')
+ const status=document.createElement('p')
+ function refreshBenchmark(){
+  report.minuteBenchmark=minuteReview(report)
+  const b=report.minuteBenchmark
+  status.textContent='90s → 60s benchmark · '+(b.technicalPass?'Technical checks passed. Review footage origin and edit quality.':b.reasons.join(' · '))
+ }
+ refreshBenchmark()
  note.textContent=(report.planningSeconds==null?'No matching Director plan':('Planning '+report.planningSeconds.toFixed(2)+'s'))+' · Recording '+report.recordingSeconds.toFixed(2)+'s'+(report.combinedSeconds==null?'':' · Combined '+report.combinedSeconds.toFixed(2)+'s')+' · '+report.issueCount+' timeline warnings'+(report.playbackReachedEnd&&report.bytes?'':' · Recording incomplete')
  button.textContent='Download benchmark JSON'
  button.onclick=()=>download(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),'ATELIER-browser-benchmark.json')
  $('box').append(note,button)
+ if(report.outputTargetSeconds===60)$('box').append(status)
  if(report.timelineWarnings?.length){
   const warnings=document.createElement('p')
   warnings.textContent=report.timelineWarnings.join(' / ')
@@ -728,7 +783,7 @@ function showMetrics(report,blob,video){
  if(video&&blob?.size&&video.play){
   const verify=document.createElement('button')
   verify.textContent='Verify playback and audio · real time'
-  verify.onclick=()=>verifyRecording(blob,report,video,verify)
+  verify.onclick=async()=>{await verifyRecording(blob,report,video,verify);refreshBenchmark()}
   $('box').append(verify)
   const dialog=$('box')
   function release(){
@@ -791,7 +846,7 @@ async function verifyRecording(blob,report,video,button){
   const q=video.getVideoPlaybackQuality?.()
   const check=checkPlayback(report,video.currentTime,q?.totalVideoFrames??null,q?.droppedVideoFrames??null,audioState)
   report.playback=check
-  report.verifiedWithinMinute=report.withinMinute===true&&report.issueCount===0&&check.warnings.length===0&&check.frames===check.expectedFrames&&check.dropped===0
+  report.verifiedWithinMinute=report.outputTargetSeconds===60&&report.withinMinute===true&&report.issueCount===0&&check.warnings.length===0&&check.frames===check.expectedFrames&&check.dropped===0
   button.textContent=check.seconds.toFixed(2)+'s · '+(check.frames??'Unknown')+' playback frames · Audio '+audioState+' · '+(check.warnings.join(' / ')||'Checks passed')
  }catch{if(live())button.textContent='Playback check failed · retry'}
  finally{

@@ -3,6 +3,8 @@ import {readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {basename,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import vm from 'node:vm'
+import {createHash} from 'node:crypto'
+import {createReadStream} from 'node:fs'
 
 const [file,seconds,...flags]=process.argv.slice(2)
 const args=flags.filter(x=>!x.startsWith('--srt=')&&!x.startsWith('--brief='))
@@ -11,10 +13,11 @@ const brief=flags.find(x=>x.startsWith('--brief='))?.slice(8)||''
 if(flags.length-args.length!==Number(!!srt)+Number(!!brief)||brief.length>500)throw Error('Use each option once with a nonempty value, brief up to 500 characters.')
 const inputs=args.filter(x=>!x.startsWith('--')).map(x=>resolve(x))
 const director=args.includes('--director')
+const benchmark=args.includes('--benchmark')
 if((brief&&!srt)||(srt&&(!director||inputs.length!==1)))throw Error('Use --srt=source.srt with --director and one video for transcript editing.')
 const target=Number(seconds)*24
 const blend=args.includes('--blend'),mix=!args.includes('--group'),mute=args.includes('--mute')
-if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--director','--blend','--group','--mute','--slow','--landscape','--uhd','--cutaways'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--group] [--slow] [--landscape] [--uhd] [--cutaways] [--mute] [--blend]')
+if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--benchmark','--director','--blend','--group','--mute','--slow','--landscape','--uhd','--cutaways'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--benchmark] [--group] [--slow] [--landscape] [--uhd] [--cutaways] [--mute] [--blend]')
 const output=resolve(file),manifest=output+'.cuts.json'
 for(const f of [output,manifest,output+'.report.json',...srt?[output+'.srt']:[],...blend?[output+'.blend']:[]])if(existsSync(f))throw Error('Choose a new output filename')
 if(new Set(inputs.map(x=>basename(x).toLowerCase())).size!==inputs.length)throw Error('Use unique source names')
@@ -30,6 +33,18 @@ const sources=inputs.map((input,m)=>{
  if(blend&&video.avg_frame_rate!=='24/1')throw Error('Blender mode requires 24 fps media')
  return {m,frames,duration,audio:streams.some(s=>s.codec_type==='audio')}
 })
+const fingerprints=[]
+if(benchmark){
+ if(!director||target!==1440||mute||!sources.some(s=>s.audio))throw Error('Benchmark requires --director, 60 seconds and source audio.')
+ if(sources.reduce((n,s)=>n+s.frames,0)<2160)throw Error('Benchmark needs at least 90 seconds of main footage.')
+ for(const input of inputs){
+  const hash=createHash('sha256')
+  for await(const chunk of createReadStream(input))hash.update(chunk)
+  const id=hash.digest('hex')
+  if(fingerprints.includes(id))throw Error('Duplicate benchmark footage detected.')
+  fingerprints.push(id)
+ }
+}
 if(inputs.length>1)ctx.reelBudgets(sources.map(x=>x.frames),target)
 if(director)vm.runInNewContext(readFileSync(new URL('../web/director.js',import.meta.url),'utf8'),ctx)
 const cues=srt?ctx.parseSourceSrt(readFileSync(srt,'utf8')):[]
@@ -59,6 +74,7 @@ if(director&&!mute&&!srt){
 }
 if(director)ctx.rankCuts(variants,sources,pace,cues,brief)
 const rows=director?variants[0].rows:ctx.reelPlan(sources,target,pace,mix)
+const dialogue=srt?ctx.dialogueReview(rows,cues,sources[0].frames,true):null
 const cutaways=args.includes('--cutaways')?ctx.spareCutaways(rows,sources,[],cues):[]
 const captions=srt?ctx.mapCaptions(cues,rows,0):[]
 const stamp=f=>new Date(Math.round(f*1000/24)).toISOString().slice(11,23).replace('.',',')
@@ -108,5 +124,14 @@ if(director){
 if(captions.length)writeFileSync(output+'.srt',captions.map((c,i)=>[i+1,stamp(c.start)+' --> '+stamp(c.end),c.text].join('\n')).join('\n\n')+'\n',{flag:'wx'})
 const elapsed=(performance.now()-started)/1000
 const report={cutaways,width:w,height:h,inputSeconds:sources.reduce((n,s)=>n+s.duration,0),captionCount:captions.length,sourceCues:cues.length,elapsed,minuteTimingMet:director&&target===1440&&elapsed<=60,audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio}
+if(dialogue)report.dialogue=dialogue
+if(benchmark){
+ const reasons=[]
+ if(elapsed>60)reasons.push('Processing exceeded 60s')
+ if(quality.blackIntervals||quality.freezeIntervals)reasons.push('Black or frozen intervals detected')
+ if(quality.lufs==null||!Number.isFinite(Number(quality.lufs))||Number(quality.lufs)<-60||quality.peakDb==null||!Number.isFinite(Number(quality.peakDb))||Number(quality.peakDb)>=0)reasons.push('Audio missing, too quiet or clipping')
+ if(dialogue?.issues.length)reasons.push('Unresolved cue boundaries')
+ report.minuteBenchmark={technicalPass:!reasons.length,reasons,sourceSHA256:fingerprints,sourceProvenance:'Unverified',editorialQuality:'Requires human review',scope:'Local MP4 including input hashes, planning, encoding and quality scan. Excludes import and manual review.'}
+}
 writeFileSync(output+'.report.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)

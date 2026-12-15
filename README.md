@@ -396,3 +396,15 @@ Open a trusted licensed AEP in After Effects, select up to 32 compositions in th
 ### Service checks
 
 Test services reports video provider configuration and credit dependencies without creating a video or a checkout. A configured key does not establish live entitlement. The encoder check runs a blank frame. Confirm that the result actually reports GPU NVENC before treating a remote encoder as GPU-backed.
+
+### One-minute benchmark
+
+In Director, select at least 90 seconds of main video and choose Prepare 90s → 60s local benchmark. The preset checks repeated file metadata and excludes B-roll from the source duration. Click Direct first cut to apply and export automatically if review finds no issues. Choose Verify playback and audio before downloading the JSON. The browser measures automatic editing and encoding separately from playback verification. It requires WebCodecs and a matching plan. The older withinMinute field measures speed alone. Use minuteBenchmark.technicalPass for the stricter test.
+
+For a local 24 fps MP4, use a new output path and distinct clips with audio.
+
+```sh
+node scripts/montage.mjs edit.mp4 60 camera-a.mp4 camera-b.mp4 --director --benchmark --group
+```
+
+The MP4 report records SHA-256 hashes and rejects identical files even when renamed. Processing includes hashing, planning, encoding and the quality scan. It checks 1,440 frames, audio duration, black and frozen intervals, audio level and any supplied subtitle boundaries. With one input, add --srt=dialogue.srt to enable dialogue boundary repair before caption mapping. The technical result cannot establish that footage is raw, identify overlapping re-encodes or grade the story. Review the original footage, speech, pacing, captions and final cut separately.

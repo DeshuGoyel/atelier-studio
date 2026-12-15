@@ -575,7 +575,7 @@ test('queued close of progress dialog leaves new result playable',()=>{
  const listeners=new Set(),box={open:true,append(){},addEventListener(_,fn){listeners.add(fn)},removeEventListener(_,fn){listeners.delete(fn)}}
  const video={isConnected:true,play(){},pause(){},load(){},src:'blob:qa',removeAttribute(){this.src=''}}
  const ctx={document:{createElement(){return {}}},$:()=>box,URL:{revokeObjectURL(){}}}
- vm.runInNewContext(env.showMetrics.toString(),ctx)
+ vm.runInNewContext(env.showMetrics.toString(),Object.assign(ctx,{minuteReview:env.minuteReview}))
  ctx.showMetrics({recordingSeconds:1,planningSeconds:null,combinedSeconds:null},{size:1},video)
  for(const fn of listeners)fn()
  assert.equal(video.src,'blob:qa')
@@ -831,4 +831,16 @@ test('Local outline finds the main subject and rejects a flat background',()=>{
  const pts=env.localContour(pixels,100,100)
  assert.equal(pts.length,24)
  assert.ok(Math.abs(pts[0][0]-.7)<.01&&Math.abs(pts[6][1]-.8)<.01)
+})
+
+test('One-minute review requires matching input, complete automatic render and verified playback',()=>{
+ const source={file:{name:'a.mp4',size:50,lastModified:1},el:{duration:90}}
+ assert.equal(env.benchmarkInputs([source]),'')
+ assert.match(env.benchmarkInputs([source,source]),/Repeated/)
+ assert.match(env.benchmarkInputs([{...source,el:{duration:37.7}}]),/52.4s/)
+ const r={sourceSeconds:90,outputTargetSeconds:60,targetFps:24,automaticSeconds:59,issueCount:0,playbackReachedEnd:true,bytes:10,encodedFrames:1440,audioExpected:true,playback:{frames:1440,dropped:0,warnings:[],audioState:'decoded'}}
+ assert.ok(env.minuteReview(r).technicalPass)
+ for(const bad of [{sourceSeconds:89},{outputTargetSeconds:30},{automaticSeconds:61},{playback:null},{audioExpected:false},{encodedFrames:1439},{issueCount:1}]){
+  assert.equal(env.minuteReview({...r,...bad}).technicalPass,false)
+ }
 })
