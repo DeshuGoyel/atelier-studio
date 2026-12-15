@@ -1,17 +1,66 @@
 'use strict'
 // Convert numeric Lottie tracks to per-frame ATELIER values, ignoring expressions.
-function trackReader(track,fallback){
+function templateBezier(t,a,b,c,d){
+ const r=1-t
+ return r*r*r*a+3*r*r*t*b+3*r*t*t*c+t*t*t*d
+}
+function templateEase(k,u,i){
+ if(!k.o||!k.i)return u
+ const channel=v=>Array.isArray(v)?v[i]??v[0]:v
+ const [x,y,z,w]=[k.o.x,k.o.y,k.i.x,k.i.y].map(channel)
+ if(![x,y,z,w].every(Number.isFinite)||x<0||x>1||z<0||z>1)throw Error('Invalid timing curve.')
+ if(x===y&&z===w)return u
+ let lo=0,hi=1
+ for(let n=0;n<22;n++){
+  const t=(lo+hi)/2,value=templateBezier(t,0,x,z,1)
+  if(value===u)return templateBezier(t,0,y,w,1)
+  if(value<u)lo=t
+  else hi=t
+ }
+ return templateBezier((lo+hi)/2,0,y,w,1)
+}
+// Approximate distance along the path so easing controls travel, not the curve parameter.
+function templatePath(k,a,b){
+ const point=t=>[0,1].map(i=>templateBezier(t,a[i],a[i]+k.to[i],b[i]+k.ti[i],b[i]))
+ const lengths=[0]
+ let prev=point(0)
+ for(let i=1;i<=64;i++){
+  const p=point(i/64)
+  const length=lengths[i-1]+Math.hypot(p[0]-prev[0],p[1]-prev[1])
+  if(!Number.isFinite(length))throw Error('Invalid motion path.')
+  lengths.push(length);prev=p
+ }
+ return u=>{
+  const target=lengths[64]*Math.max(0,Math.min(1,u))
+  let i=1
+  while(i<64&&lengths[i]<target)i++
+  return point((i-1+(target-lengths[i-1])/(lengths[i]-lengths[i-1]||1))/64)
+ }
+}
+function templatePosition(p,w,h){
+ if(!p?.s)return trackReader(p,[w/2,h/2],true)
+ const x=trackReader(p.x,w/2),y=trackReader(p.y,h/2)
+ const first=v=>Array.isArray(v)?v[0]:v
+ return frame=>[first(x(frame)),first(y(frame))]
+}
+function trackReader(track,fallback,position=false){
  if(!track)return ()=>fallback
  const keys=track.k
  if(!track.a)return ()=>keys
  if(!Array.isArray(keys)||!keys.length||keys.length>1500||keys.some((v,i)=>!Number.isFinite(v.t)||i&&v.t<=keys[i-1].t))throw Error('Invalid animation track.')
- let j=0
+ let j=0,pathIndex=-1,path
  return frame=>{
+  while(j>0&&keys[j].t>frame)j--
   while(j+1<keys.length&&keys[j+1].t<=frame)j++
   const k=keys[j],next=keys[j+1],a=k.s??keys[j-1]?.e??keys[j-1]?.s,b=k.e??next?.s
-  if(!next||k.h===1||!b||frame<=k.t)return a
+  if(!next||k.h===1||b==null||frame<=k.t)return a
   const u=(frame-k.t)/(next.t-k.t)
-  return a.map((x,i)=>x+(b[i]-x)*u)
+  if(position&&k.to&&k.ti){
+   if(pathIndex!==j){path=templatePath(k,a,b);pathIndex=j}
+   return path(templateEase(k,u,0))
+  }
+  if(!Array.isArray(a))return a+(b-a)*templateEase(k,u,0)
+  return a.map((x,i)=>x+(b[i]-x)*templateEase(k,u,i))
  }
 }
 function decodeTemplate(input){
@@ -30,7 +79,7 @@ function decodeTemplate(input){
   for(const [i,change] of changes.entries()){
   const l={...original,ip:Math.max(original.ip??ip,i?change.t:ip),op:Math.min(original.op??op,changes[i+1]?.t??op)}
 
-  if(![2,5].includes(l.ty)||l.hd||l.ddd||l.parent!=null||l.tt||l.td||l.ks?.p?.s||!l.ks||l.sr!=null&&l.sr!==1)continue
+  if(![2,5].includes(l.ty)||l.hd||l.ddd||l.parent!=null||l.tt||l.td||!l.ks||l.sr!=null&&l.sr!==1)continue
   const start=Math.max(0,Math.round(((l.ip??ip)-ip)*24/fr)),end=Math.round((Math.min(l.op??op,op)-ip)*24/fr)
   if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)continue
   const isText=l.ty===5,doc=change?.s,asset=assets.get(l.refId)
@@ -40,7 +89,7 @@ function decodeTemplate(input){
   const factor=isText?doc.s/(w*.043):1/Math.min(w*.32/asset.w,h*.32/asset.h)
   const fill=doc?.fc||[1,1,1]
   const color='#'+fill.slice(0,3).map(x=>clamp(Math.round(x*255),0,255).toString(16).padStart(2,'0')).join('')
-  const pos=trackReader(l.ks.p,[w/2,h/2]),rot=trackReader(l.ks.r,0),size=trackReader(l.ks.s,[100,100]),opacity=trackReader(l.ks.o,100)
+  const pos=templatePosition(l.ks.p,w,h),rot=trackReader(l.ks.r,0),size=trackReader(l.ks.s,[100,100]),opacity=trackReader(l.ks.o,100)
   const keys=[],stride=Math.max(1,Math.ceil((end-start)/1499))
   for(let frame=0;frame<end-start;frame+=stride){
    const time=ip+(start+frame)*fr/24,xy=pos(time)

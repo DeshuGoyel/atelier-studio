@@ -734,3 +734,19 @@ test('Director leaves impossible repairs for review and blocks invalid media',()
  assert.equal(env.directorPreflight({clips},[],[],0).blocked,true)
  assert.equal(env.directorPreflight({clips:[{m:0,offset:280,n:24}]},env.media,[],0).blocked,true)
 })
+
+test('Lottie samples independent easing channels, hold and reverse seeks',()=>{
+ const read=env.trackReader({a:1,k:[{t:0,s:[0,0],o:{x:[.25],y:[0,1]},i:{x:[.75],y:[0,1]}},{t:24,s:[100,100],h:1},{t:48,s:[50,50]}]})
+ assert.equal(read(36)[0],100)
+ assert.deepEqual([...read(12)],[12.5,87.5])
+ assert.throws(()=>env.templateEase({o:{x:2,y:0},i:{x:1,y:1}},.5,0))
+})
+test('Lottie imports split axes and curved positions as editable title keys',()=>{
+ const decode=p=>env.decodeTemplate({w:100,h:100,fr:24,op:25,layers:[{ty:5,ks:{p},t:{d:{k:[{s:{t:'Hello',s:10}}]}}}]}).layers[0].keys
+ const split=decode({s:true,x:{a:1,k:[{t:0,s:[100]},{t:24,s:[0]}]},y:{k:30}})
+ assert.equal(split[12].X,50);assert.equal(split[12].Y,30)
+ const arc=decode({a:1,k:[{t:0,s:[0,0],to:[0,100],ti:[0,100]},{t:24,s:[100,0]}]})
+ assert.ok(Math.abs(arc[12].Y-75)<.001)
+ assert.ok(Math.abs(arc[12].X-50)<.001)
+ assert.equal(arc[24].X,100)
+})
