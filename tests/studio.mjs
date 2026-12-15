@@ -698,3 +698,19 @@ test('batch coverage preparation does not mutate the timeline',()=>{
  assert.ok(layer.cover)
  assert.equal(JSON.stringify(env.p),before)
 })
+test('video job recovery restores only the same eligible shot and source',async()=>{
+ const p={title:'Tour',ratio:'9:16',clips:[{m:1,n:120,offset:0}],layers:[]}
+ const vault=[null,{file:{name:'city.mp4',size:1200,lastModified:10}}]
+ const slots=env.coverageSlots(p),key='0:'+await env.sceneBinding(p,vault,slots[0])
+ const restore=()=>env.originalSlot(p,vault,env.coverageSlots(p),key)
+ assert.equal((await restore()).i,0)
+ p.clips[0].offset=1
+ assert.equal(await restore(),null)
+ p.clips[0].offset=0
+ vault[1].file.size++
+ assert.equal(await restore(),null)
+ vault[1].file.size--
+ p.layers.push({cover:true,start:5,end:90})
+ assert.equal(await restore(),null)
+ assert.equal(await env.originalSlot(p,vault,slots,''),null)
+})

@@ -31,7 +31,7 @@ $('videoQuick').onclick=async()=>{
  <details id=batchPanel><summary>Offline B-roll · shot list and batch placement</summary>
  <p>Download prompts and exact filenames for available scenes. Create the MP4s in any tool. Use the listed names and minimum lengths. Import up to 24 at once. One Undo removes the new layers. Imported files remain in the vault.</p>
  <button id=saveSheet>Download shot list</button><input id=batchFiles type=file multiple accept="video/mp4"><button id=placeBatch>Place selected MP4s</button></details>
- <h3>Recent jobs on this device</h3><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
+ <h3>Video jobs</h3><button id=syncJobs>Load account jobs</button><button id=resumeJob>Restore original scene</button><p class=tip>Load saved jobs after reopening. Restore checks the cut before selecting a scene. Refresh status to retrieve the result without submitting again.</p><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
  <a target=_blank rel="noopener noreferrer" id=genLink hidden>Open result ↗</a>`+returnVideo)
  const slots=coverageSlots(p)
  importGenerated(slots)
@@ -87,7 +87,38 @@ $('videoQuick').onclick=async()=>{
  const key='atelier:hf:recent'
  let ids=[]
  try{ids=JSON.parse(studioStorage.getItem(key)||'[]').filter(x=>typeof x==='string').slice(0,30)}catch{}
- function list(){jobs.replaceChildren(...ids.map(x=>new Option(x,x)))}
+ const records=new Map()
+ let cursor
+ function list(){
+  jobs.replaceChildren(...ids.map(x=>{
+   const r=records.get(x)
+   return new Option(r?[r.model,r.created?new Date(r.created).toLocaleString():'',x.slice(0,8)].filter(Boolean).join(' · '):x,x)
+  }))
+ }
+ action('syncJobs',async()=>{
+  const selected=jobs.value
+  const page=await postJSON('higgsfield',{op:'list',cursor})
+  if(!jobs.isConnected)return
+  for(const row of page.jobs)records.set(row.job,row)
+  cursor=page.cursor||undefined
+  ids=[...new Set([...records.keys(),...ids])].sort((a,b)=>(records.get(b)?.created||0)-(records.get(a)?.created||0))
+  list()
+  if(ids.includes(selected))jobs.value=selected
+  $('syncJobs').textContent=cursor?'Load more jobs':'Reload account jobs'
+  report(records.size+' account jobs loaded.')
+ })
+ action('resumeJob',async()=>{
+  const job=jobs.value,row=records.get(job)
+  if(!row)throw Error('Load account jobs and select a saved job first.')
+  const slot=await originalSlot(p,media,coverageSlots(p),row.binding)
+  if(!current()||jobs.value!==job)return
+  if(!slot)throw Error('Original scene unavailable, changed or already covered. Review the output before placing manually.')
+  generation++
+  reset()
+  placement.value='shot'+slot.i
+  placement.onchange()
+  report('Restored scene '+(slot.i+1)+'. Refresh status to retrieve the result.')
+ })
  list()
  action('genStart',async()=>{
   const prompt=$('genPrompt').value.trim()
@@ -97,12 +128,16 @@ $('videoQuick').onclick=async()=>{
   if(automatic&&(!slots.some(s=>'shot'+s.i===target)||$('generatedFile').files.length))throw Error('Choose an uncovered scene and clear the file picker for automatic placement.')
   if(!confirm(paidVideoPrompt($('genModel').value)))return
   const request=++generation
-  const r=await postJSON('higgsfield',{op:'submit',prompt,model:$('genModel').value,ratio:$('genRatio').value,sound:$('genSound').checked})
+  const payload={op:'submit',prompt,model:$('genModel').value,ratio:$('genRatio').value,sound:$('genSound').checked}
+  const intended=slots.find(s=>'shot'+s.i===target)
+  if(intended)payload.binding=intended.i+':'+await sceneBinding(project,media,intended)
+  if(!current()||request!==generation||placement.value!==target)return
+  const r=await postJSON('higgsfield',payload)
   ids=[r.job,...ids].slice(0,30);list();reset()
   try{studioStorage.setItem(key,JSON.stringify(ids))}catch{}
   if(!start.isConnected||!$('box').open)return
   if(!automatic){report('Submitted · refresh status in a moment.');return}
-  const live=()=>request===generation&&p===project&&start.isConnected&&$('box').open&&watch.checked&&jobs.value===r.job&&placement.value===target&&!$('generatedFile').files.length
+  const live=()=>current()&&request===generation&&p===project&&start.isConnected&&$('box').open&&watch.checked&&jobs.value===r.job&&placement.value===target&&!$('generatedFile').files.length
   const result=await followGeneration(live,()=>postJSON('higgsfield',{op:'check',job:r.job}),()=>new Promise(done=>setTimeout(done,6000)),report)
   if(!result||!live())return
   link.hidden=false;link.href=result.url
@@ -207,4 +242,22 @@ async function followGeneration(live,check,delay,progress){
   if(!['processing','queued','in_progress','submitted'].includes(r.status))throw Error('Generation stopped · '+r.status)
  }
  if(live())progress('Automatic checks finished. Use Refresh status for this job.')
+}
+
+async function sceneBinding(project,vault,slot){
+ if(!slot)return ''
+ const clips=project.clips.map(c=>{
+  const m=vault[c.m],f=m?.file
+  return [f?.name??m?.name,f?.size,f?.lastModified,c.offset,c.n]
+ })
+ const data=JSON.stringify([project.title,project.ratio,clips,slot.i,slot.start,slot.n])
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))
+ return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+}
+async function originalSlot(project,vault,slots,binding){
+ if(!binding)return null
+ // The scene number narrows lookup to one slot. Verify its original timeline too.
+ const [index,hash]=binding.split(':')
+ const slot=slots.find(s=>String(s.i)===index)
+ return slot&&hash===await sceneBinding(project,vault,slot)?slot:null
 }

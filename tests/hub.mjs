@@ -388,3 +388,23 @@ test('B-roll vision maps suggestions by index and rejects incomplete or malforme
   assert.equal((await run()).status,502)
  }finally{global.fetch=old}
 })
+test('video history scopes jobs to owner and excludes prompts and provider identifiers',async()=>{
+ const saved=global.fetch
+ let calls=0
+ try{
+  global.fetch=async()=>{calls++;return Response.json({request_id:'private_request'})}
+  const binding='2:'+('a'.repeat(64)),input={op:'submit',model:'kling',prompt:'test shot',ratio:'16:9',sound:false,binding}
+  const send=(body,user='videoOwner')=>post('higgsfield',body,{HF_CREDENTIALS:'mock'},user)
+  assert.equal((await send({...input,binding:'bad'})).status,400)
+  const submitted=await send(input)
+  assert.equal(submitted.status,200)
+  const {job}=await submitted.json()
+  const page=await (await send({op:'list'})).json()
+  assert.equal(page.jobs.length,1)
+  const row=page.jobs[0]
+  assert.deepEqual(row,{job,model:'kling',binding,created:row.created})
+  assert.ok(row.created>0)
+  assert.deepEqual((await (await send({op:'list'},'otherOwner')).json()).jobs,[])
+  assert.equal(calls,1)
+ }finally{global.fetch=saved}
+})

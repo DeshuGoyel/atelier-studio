@@ -579,6 +579,17 @@ const hfPaths={
 async function generateVideo(data,env,store,prefix,debit){
  if(!store)return disabled()
  const {op,job,model,prompt,ratio,sound}=data
+ if(op==='list'){
+  if(data.cursor!==undefined&&(typeof data.cursor!=='string'||data.cursor.length>2048))return invalid()
+  const folder=prefix+'generations/'
+  const page=await store.list({prefix:folder,limit:50,include:['customMetadata'],...(data.cursor?{cursor:data.cursor}:{})})
+  const jobs=page.objects.filter(x=>x.key.startsWith(folder)&&uuid(x.key.slice(folder.length))).map(x=>{
+   const meta=x.customMetadata||{}
+   return {job:x.key.slice(folder.length),model:meta.model||'Video',created:Number(meta.created)||0,binding:meta.binding||''}
+  })
+  return reply({jobs,cursor:page.truncated?page.cursor:null})
+ }
+ if(op==='submit'&&data.binding!==undefined&&(typeof data.binding!=='string'||!/^\d{1,4}:[a-f0-9]{64}$/.test(data.binding)))return invalid()
  let fal=model==='veo'
  const call=(path,method='GET',body)=>fetch((fal?'https://queue.fal.run/':'https://api.higgsfield.ai/')+path,{
   method,headers:{Authorization:'Key '+(fal?env.FAL_KEY:env.HF_CREDENTIALS),'Content-Type':'application/json'},redirect:'error',
@@ -602,7 +613,8 @@ async function generateVideo(data,env,store,prefix,debit){
    if(!base)return reply({error:'Unexpected queue endpoint. Check the fal dashboard before retrying.'},502)
   }
   const id=crypto.randomUUID()
-  await store.put(prefix+'generations/'+id,JSON.stringify({request:result.request_id,model,base,created:Date.now()}))
+  const created=Date.now()
+  await store.put(prefix+'generations/'+id,JSON.stringify({request:result.request_id,model,base,created}),{customMetadata:{model,created:String(created),...(data.binding?{binding:data.binding}:{})}})
   return reply({job:id,status:'submitted'})
  }
  if(!uuid(job)||!['check','cancel','import'].includes(op))return invalid()
@@ -719,7 +731,8 @@ async function alternateVideo(data,env,store,prefix,debit,model,request){
   const result=await response.json()
   if(typeof result.id!=='string'||!/^[a-zA-Z0-9_-]{1,160}$/.test(result.id))return invalid()
   const job=crypto.randomUUID()
-  await store.put(prefix+'generations/'+job,JSON.stringify({request:result.id,model,created:Date.now()}))
+  const created=Date.now()
+  await store.put(prefix+'generations/'+job,JSON.stringify({request:result.id,model,created}),{customMetadata:{model,created:String(created),...(data.binding?{binding:data.binding}:{})}})
   return reply({job,status:'submitted'})
  }
  const path=(runway?'tasks/':'predictions/')+request
