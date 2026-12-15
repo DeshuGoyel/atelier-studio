@@ -55,12 +55,12 @@ if(typeof document!=='undefined'){
 function assemblyPanel(direct){
  let extra={}
 
- panel(direct?'AI Director · v4':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
+ panel(direct?'AI Director · v5':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
  <div id=assemblyList></div>
  <div class=line><label>Seconds <input id=assemblyTime type=number min=1 max=120 value=15></label><select id=assemblyPace aria-label="Shot length"><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select>
  <select id=assemblyOrder aria-label="Order"><option value=mix>Alternate sources</option><option value=group>Group by source</option></select></div>
  ${direct?'<label>First cut <select id=cutPick><option>Recommended</option><option>Balanced</option><option>Punchy</option><option>Slow build</option></select></label><p class=tip>Local ranking considers detail, pacing, repetition and subtitle boundaries. Only the chosen cut goes to your selected model.</p><label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
- ${direct?'<label>Opening motion title <input id=motionIntro maxlength=70 placeholder="Optional title"></label><label><input type=checkbox id=onsetSync> Align cuts to strong attacks in matched or project music · subtitles take priority</label><label><input type=checkbox id=learnDirector> Remember applied settings on this device</label><button id=useTaste>Use frequent settings</button><button id=forgetTaste>Clear history</button>':''}
+ ${direct?'<label><input type=checkbox id=autoSpeech disabled> Transcribe one main video with Whisper · paid, requires confirmation</label><label><input type=checkbox id=directorSubs> Add editable speech captions from SRT or Whisper</label><label><input type=checkbox id=nextCoverage> Open Generate B-roll after applying for review</label><label>Opening motion title <input id=motionIntro maxlength=70 placeholder="Optional title"></label><label><input type=checkbox id=onsetSync> Align cuts to strong attacks in matched or project music · subtitles take priority</label><label><input type=checkbox id=learnDirector> Remember applied settings on this device</label><button id=useTaste>Use frequent settings</button><button id=forgetTaste>Clear history</button>':''}
  <input id=assemblyBrief placeholder="Warm, cinematic, no bars" maxlength=500>
  <label>Reference pace & colour · optional <input type=file id=assemblyRef accept="video/*"></label>
  <select id=assemblyModel aria-label="Styling"><option value=local>Local styling</option><option value=smart>Auto · vision if available</option></select>
@@ -113,6 +113,7 @@ function assemblyPanel(direct){
  account().then(a=>{
   if(!model.isConnected)return
   vision=!!a.vision
+  if(direct)$('autoSpeech').disabled=!a.whisper
   if(vision)model.add(new Option('OpenAI vision · up to 12 shots','frames'))
   for(const x of a.planners||[])model.add(new Option(x.label,x.id))
  }).catch(()=>{})
@@ -136,7 +137,19 @@ function assemblyPanel(direct){
   try{
    const began=performance.now()
    const progress=msg=>{if(!live())throw Error('Scan stopped.');report(msg)}
-   const cues=subs?parseSourceSrt(await subs.text()):[]
+   let cues=subs?parseSourceSrt(await subs.text()):[],words
+   if(direct&&$('autoSpeech').checked){
+    const file=media[items[0].m].file
+    if(subs||items.length!==1||file.size>24000000||!['video/mp4','video/webm'].includes(file.type))throw Error('Choose one MP4 or WebM up to 24 MB without an SRT.')
+    if(!confirm('Send the entire main file, including unused footage, to OpenAI for paid transcription?'))throw Error('Transcription cancelled.')
+    progress('Transcribing main source…')
+    const response=await fetch('/api/transcribe',{method:'POST',headers:{'x-studio':'1'},body:file})
+    const result=await response.json()
+    if(!response.ok)throw Error(result.error||'Transcription failed.')
+    cues=result.segments
+    words=result.words
+   }
+   if(direct&&live()&&$('directorSubs').checked&&!cues.length)throw Error('Attach an SRT or enable transcription for speech captions.')
    if(!live())return
    const track=direct&&$('matchTrack').checked?await directorMusic(mood,total/24,progress):null
    if(!live())return
@@ -224,9 +237,18 @@ function assemblyPanel(direct){
    review.append(heading,preview)
    const audit=document.createElement('p')
    if(direct)review.append(audit)
+   const originalLayers=extra.layers
    const controls=[]
    function update(){
     if(direct){
+     if($('directorSubs').checked){
+      apply.disabled=true
+      try{
+       const captions=directorCaptions(draft,items[0].m,cues,words)
+       extra.layers=[...originalLayers,...captions]
+       apply.disabled=false
+      }catch(e){report(e.message);return}
+     }
      const q=reviewTrims(draft,items,cues,brief,false)
      audit.textContent=q.dark+' exposure warnings'+(cues.length?' · '+q.hits+' matched terms in full cues · '+q.partial+' partial cues':'')
     }
@@ -254,14 +276,16 @@ function assemblyPanel(direct){
     controls.push({slider,label})
     entry.append(label,slider,play);review.append(entry)
    }
-   update()
    apply.disabled=false
+   update()
   }catch(e){if(live())throw e}finally{stop.disabled=true}
  })
  apply.onclick=()=>{if(draft){pause()
   const remember=direct&&$('learnDirector').checked
   const settings=remember&&Object.fromEntries(['directorMood','assemblyPace','arcMode','cutPick'].map(k=>[k,$(k).value]))
+  const coverage=direct&&$('nextCoverage').checked
   switchFilm(draft,extra)
+  if(coverage)$('videoQuick').click()
   if(remember)try{studioStorage.directorTaste=JSON.stringify([...history,settings].slice(-12))}catch{notice('Cut applied. Settings could not be saved.')}}}
 }
 
@@ -500,4 +524,10 @@ function favoriteSettings(history){
   if(counts.size)settings[key]=[...counts].sort((a,b)=>b[1]-a[1])[0][0]
  }
  return settings
+}
+
+function directorCaptions(clips,m,cues,words){
+ const rows=words?.length?wordCaptions(words,clips,m):mapCaptions(cues,clips,m)
+ if(!rows.length)throw Error('No speech matches the current trims. Adjust the source positions or disable captions.')
+ return rows.map(row=>({...row,speech:true,id:uid(),kind:'text',m:null,keys:[{...base,Y:82,frame:0}],font:'Arial',color:'#ffffff',ease:'Smooth'}))
 }

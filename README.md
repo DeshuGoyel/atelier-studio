@@ -250,3 +250,13 @@ Optional vision sends the selected cut only after confirmation. Its scene descri
 Automatic review tries up to three trim passes and keeps only score improvements that do not raise exposure or partial-cue warnings. Optional sync moves eligible boundaries up to five frames toward detected audio attacks. It uses the first play of matched or existing music, skips subtitle-protected cuts and preserves total length. Opening titles are editable five-keyframe layers. Opt in to remember the last twelve applied settings locally. Use frequent settings recalls the most common mood, pace, arc and cut choice. Clear history removes them. Generate B-roll preselects the first uncovered visual suggestion. Review the target before importing.
 
 Run `node scripts/montage.mjs output.mp4 15 input.mp4 --director` for an offline 15-second benchmark. The CLI samples frames, compares variants, renders the winning trims, normalizes audio and checks the encoded output. Its report includes measured peaks, loudness, black intervals of 0.4 seconds or longer and freezes of at least 1.5 seconds. Inspect flagged intervals visually. Browser layers, AI requests, music selection and network transfer are outside this benchmark.
+
+### Director v5 and native application handoffs
+
+Director accepts either one main video with a local SRT or a confirmed Whisper transcription. Enable speech captions to create editable layers. Trim changes remap their times. Opening Generate B-roll after applying lets you review the first uncovered prompt before any paid submission.
+
+For licensed After Effects projects, run Atelier.jsx on the active composition for supported editable layers. Review counts of skipped layers and effects or masks requiring rendering. To retain the Adobe appearance, run QueueComposition.jsx, check the output module, other jobs and destination in Adobe, then render an H.264 MP4. In AE & Lottie templates use Append full render. This path flattens layers and depends on installed Adobe plugins and fonts. The queue logic is covered with a mock Adobe host. Verify real templates on a licensed workstation.
+
+For animated 3D type choose Blender export, enter the title and enable Perspective camera orbit. The Python importer creates editable text, lights, animated accent curves and a moving camera. Check framing before export.
+
+Use Service status to verify storage, the encoder and recurring price. Checkout now checks price availability before creating a session. Run the authenticated encoder integration tests with a CPU backend locally. A live NVIDIA deployment and independent audit remain separate release checks.

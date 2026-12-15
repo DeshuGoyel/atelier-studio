@@ -178,9 +178,20 @@ function visionPanel(reference){
  action('useVision',()=>reference?switchFilm(p.clips,{layers:[...layers(),draft]}):switchFilm(draft))
 }
 function aePanel(){
- panel('AE & Lottie templates','<p>Choose Lottie JSON directly, or use the Adobe exporter. Lottie imports simple 2D text and external images. Position and linear motion are approximate. Only the first text value is used. Shapes, parents, easing, masks and expressions are omitted.</p><p>Open a licensed project in After Effects, select a composition and run the JSX exporter. Import matching footage into the vault first. JSON links text, image and normal-speed video layers by unique filename. Effects, plugins, masks and precomps must be rendered separately.</p><a href="/Atelier.jsx" download>Download JSX exporter</a><input type=file id=aeJson accept=".json"><button id=loadAE>Review</button><button disabled id=applyAE>Add layers</button><div id=copyFields></div>')
+ panel('AE & Lottie templates','<p>Choose Lottie JSON directly, or use the Adobe exporter. Lottie imports simple 2D text and external images. Position and linear motion are approximate. Only the first text value is used. Shapes, parents, easing, masks and expressions are omitted.</p><p>Open a licensed project in After Effects, select a composition and run the JSX exporter. Import matching footage into the vault first. JSON links text, image and normal-speed video layers by unique filename. Effects, plugins, masks and precomps must be rendered separately.</p><a href="/Atelier.jsx" download>Download JSX exporter</a><h3>Full composition · flattened</h3><a href="/QueueComposition.jsx" download>Download Adobe queue script</a><p>Run on your active licensed comp. Render to H.264 MP4 in Adobe. The rendered scene keeps visible effects and loses individual layer controls.</p><input type=file id=bakedComp accept="video/mp4"><button id=addBaked>Append full render</button><h3>Editable layers</h3><input type=file id=aeJson accept=".json"><button id=loadAE>Review</button><button disabled id=applyAE>Add layers</button><div id=copyFields></div>')
  let draft,rev=0
  const fields=$('copyFields')
+ action('addBaked',async()=>{
+  const file=$('bakedComp').files[0],project=p
+  if(file?.type!=='video/mp4')throw Error('Choose a rendered MP4.')
+  const m=await localAsset(file)
+  if(!fields.isConnected||!$('box').open||project!==p)return
+  const frames=Math.floor(media[m].el.duration*24)
+  if(!Number.isSafeInteger(frames)||frames<1)throw Error('Invalid render duration.')
+  const clips=[...p.clips]
+  for(let f=0;f<frames;f+=1440)clips.push({...clip(m),offset:f,n:Math.min(1440,frames-f),transition:'Cut',Push:0})
+  switchFilm(clips)
+ })
  $('aeJson').onchange=()=>{rev++;fields.replaceChildren();$('applyAE').disabled=true}
  action('loadAE',async()=>{
   const file=$('aeJson').files[0],current=++rev
@@ -199,7 +210,7 @@ function aePanel(){
    input.value=layer.text;input.maxLength=150;input.oninput=()=>{layer.text=input.value}
    label.append('Replace title · '+(layer.start/24).toFixed(1)+'s',input);fields.append(label)
   }
-  report(decoded.skipped+' skipped layers · '+draft.map(l=>l.text+' · '+l.keys.length+' keys').join('\n'));$('applyAE').disabled=false
+  report((decoded.flatten||0)+' layers with effects or masks omitted · '+decoded.skipped+' skipped layers · '+draft.map(l=>l.text+' · '+l.keys.length+' keys').join('\n'));$('applyAE').disabled=false
  })
  $('applyAE').onclick=()=>switchFilm(p.clips,{layers:[...layers(),...draft]})
 }

@@ -118,7 +118,7 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
    if(ae.size>4000000)throw Error('Use a bridge file up to 4 MB.')
    const data=JSON.parse((await ae.text()).replace(/^\uFEFF/,''))
    const decoded=decodeTemplate(data)
-   if(decoded.skipped)throw Error('Contains unsupported layers. Review with AE & Lottie templates first.')
+   if(decoded.skipped||decoded.flatten)throw Error('Contains unsupported layers. Review with AE & Lottie templates first.')
    template=decoded.layers.map(l=>{
     if(!Number.isInteger(l.start)||!Number.isInteger(l.end)||l.start<0||l.start>=l.end||l.end>target)throw Error('Template does not fit the requested duration.')
     return {...linkedLayer(l,media),start:l.start,end:l.end}
@@ -379,10 +379,11 @@ if(typeof document!=='undefined')$('blendOut').onclick=()=>{
  panel('Blender · editable timeline',`<p>Transfer the primary cut, source audio and shot markers. Use original 24 fps videos or stills. Grades, effects, independent layers and music stay in ATELIER.</p>
  <p>Save both files next to your original media. Run this command in that folder with Blender installed.</p>
  <pre style="white-space:pre-wrap">blender -b --factory-startup --python-exit-code 1 --python atelier_blender.py -- cuts.json edit.blend</pre>
- <label>Optional animated 3D title · Blender Cycles<input id=blendTitle maxlength=50 placeholder="Opening text"></label><div class=line><button class=accent id=blendCuts>Download cuts.json</button><a href="/atelier_blender.py" download="atelier_blender.py">Download importer</a></div>`)
+ <label>Optional animated 3D title · Blender Cycles<input id=blendTitle maxlength=50 placeholder="Opening text"></label><label><input type=checkbox id=blendOrbit> Perspective camera orbit and animated brass rules</label><div class=line><button class=accent id=blendCuts>Download cuts.json</button><a href="/atelier_blender.py" download="atelier_blender.py">Download importer</a></div>`)
  action('blendCuts',async()=>{
   if(!p.clips.length||p.clips.some(c=>!media[c.m].file))throw Error('Use imported media only. Replace demo scenes.')
   const manifest=blenderManifest(autoEditorTimeline(),p.clips)
+  manifest.cameraMove=$('blendOrbit').checked?'orbit':'fixed'
   manifest.openingTitle=$('blendTitle').value.trim()
   importCuts(manifest)
   download(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}),'cuts.json')

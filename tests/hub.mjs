@@ -107,10 +107,11 @@ test('team timeline rejects stale updates, malformed fields and unauthorized clo
 })
 
 test('checkout retries reuse a key and incorrect plans cannot be linked',async()=>{
- const old=global.fetch,keys=[],env={STRIPE_SECRET:'mock',STRIPE_PRICE:'expected'}
+ const old=global.fetch,keys=[],env={STRIPE_SECRET:'mock',STRIPE_PRICE:'price_expected'}
  const user='checkout-test',id=createHash('sha256').update(user).digest('hex')
  try{
   global.fetch=async(url,opts)=>{
+   if(url.endsWith('/prices/price_expected'))return Response.json({id:'price_expected',active:true,type:'recurring',recurring:{interval:'month'}})
    if(url.endsWith('/checkout/sessions')){
     keys.push(opts.headers['Idempotency-Key'])
     return Response.json({url:'https://example.org/checkout'})
@@ -335,5 +336,26 @@ test('director vision accepts scene metadata and rejects invalid tone or long pr
   assert.deepEqual((await (await run()).json()).shots[0],shot)
   shot.tone='bad';assert.equal((await run()).status,400)
   shot.tone='neutral';shot.broll='a'.repeat(301);assert.equal((await run()).status,400)
+ }finally{global.fetch=old}
+})
+test('inactive recurring prices do not open checkout',async()=>{
+ const old=global.fetch,requests=[]
+ try{
+  global.fetch=async url=>{requests.push(url);return Response.json({id:'price_demo',active:false,type:'recurring',recurring:{interval:'month'}})}
+  const response=await post('billing',{action:'subscribe'},{STRIPE_SECRET:'mock',STRIPE_PRICE:'price_demo'},'inactive-price')
+  assert.equal(response.status,409)
+  assert.deepEqual(requests,['https://api.stripe.com/v1/prices/price_demo'])
+ }finally{global.fetch=old}
+})
+test('malformed render endpoints are rejected before dispatch',async()=>{
+ const old=global.fetch
+ let calls=0
+ try{
+  global.fetch=async()=>{calls++;throw Error()}
+  const media=crypto.randomUUID(),id=createHash('sha256').update('owner').digest('hex')
+  await PROJECTS.put(id+'/media/'+media,'video')
+  for(const url of ['https://render.example/wrong','https://render.example/encode?x=1','https://user@render.example/encode'])
+   assert.equal((await post('render',{media},{RENDER_URL:url,RENDER_SECRET:'test'})).status,400)
+  assert.equal(calls,0)
  }finally{global.fetch=old}
 })

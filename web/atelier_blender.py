@@ -2,7 +2,7 @@
 import bpy, json, sys
 from pathlib import Path
 
-def opening_title(editor, text, width, height, total):
+def opening_title(editor, text, width, height, total, orbit=False):
     if not isinstance(text,str) or not text.strip() or len(text)>50:
         raise ValueError('Use 1–50 characters for the opening title')
     from mathutils import Vector
@@ -48,13 +48,39 @@ def opening_title(editor, text, width, height, total):
         lamp.data.size=5
         lamp.rotation_euler=(Vector((0,0,0))-lamp.location).to_track_quat('-Z','Y').to_euler()
     title.view_layers[0].update()
-    fit=min(1.4,8.4*min(1,width/height)/max(.1,obj.dimensions.x),2.5*min(1,height/width)/max(.1,obj.dimensions.y))
+    fit=min(1.4,7.3*min(1,width/height)/max(.1,obj.dimensions.x),2.5*min(1,height/width)/max(.1,obj.dimensions.y))
     for frame,angle,y,scale in [(1,-.95,-.4,.72),(17,.08,.05,1.04),(26,0,0,1),(72,-.08,0,1.05)]:
         obj.rotation_euler[1]=angle
         obj.location.y=y
         obj.scale=(fit*scale,)*3
         for field in ('rotation_euler','location','scale'):
             obj.keyframe_insert(data_path=field,frame=frame)
+    if orbit:
+        from math import sin,cos
+        cam.data.type='PERSP'
+        cam.data.lens=45
+        cam.data.sensor_width=36
+        for f,u in [(1,0),(max(2,title.frame_end//2),.5),(title.frame_end,1)]:
+            angle=(u-.5)*.48
+            distance=14.5-1.2*u
+            cam.location=(distance*sin(angle),-1.85*min(1,height/width),distance*cos(angle))
+            cam.rotation_euler=(0,angle,0)
+            for field in ('location','rotation_euler'):
+                cam.keyframe_insert(data_path=field,frame=f)
+        for side in (-1,1):
+            path=bpy.data.curves.new('Brass rule','CURVE')
+            path.dimensions='3D'
+            path.bevel_depth=.014
+            spline=path.splines.new('POLY')
+            spline.points.add(1)
+            extent=3.3*min(1,width/height)
+            for point,x in zip(spline.points,(-extent,extent)):
+                point.co=(x,0,0,1)
+            rule=add('Depth accent',path,(0,side*.63*min(1,height/width),-.45))
+            path.materials.append(gold)
+            for f,size in [(1,.01),(max(2,title.frame_end//3),1),(title.frame_end,.65)]:
+                rule.scale.x=size
+                rule.keyframe_insert(data_path='scale',frame=f)
     strip=editor.new_scene('Opening title',title,3,1)
     strip.blend_type='ALPHA_OVER'
     if title.frame_end>14:
@@ -123,7 +149,7 @@ def build(manifest, output):
         cursor += n
     scene.frame_start,scene.frame_end = 1,cursor
     if data.get('openingTitle'):
-        opening_title(strips,data['openingTitle'],w,h,cursor)
+        opening_title(strips,data['openingTitle'],w,h,cursor,data.get('cameraMove')=='orbit')
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)

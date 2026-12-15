@@ -8,6 +8,13 @@ async function stripe(env,route,params,dedupe){
  if(!res.ok)throw Error('Payment provider failed')
  return res.json()
 }
+function encoderURL(value){
+ try{
+  const url=new URL(value)
+  if(url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash&&url.href.endsWith('/encode'))return url
+ }catch{}
+ return null
+}
 async function handle(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method
  if(env.STUDIO_WORKSPACES!==undefined){
@@ -92,8 +99,8 @@ async function handle(req,env){
     if(!gpu)return
     checks.encoder='Encoder unavailable'
     try{
-     const url=new URL(env.RENDER_URL)
-     if(url.protocol!=='https:'||!url.pathname.endsWith('/encode')||url.search||url.hash)return
+     const url=encoderURL(env.RENDER_URL)
+     if(!url)return
      url.pathname=url.pathname.slice(0,-6)+'ready'
      const r=await fetch(url.href,{headers:{Authorization:'Bearer '+env.RENDER_SECRET},signal:AbortSignal.timeout(15000),redirect:'error'})
      if(!r.ok)return
@@ -225,12 +232,15 @@ async function handle(req,env){
    if(sub.status!=='canceled'||data.action!=='subscribe')return reply({status:sub.status})
   }
   if(data.action!=='subscribe')return reply({status:'Free'})
+  if(!/^price_[A-Za-z0-9]+$/.test(env.STRIPE_PRICE))return disabled()
+  const price=await stripe(env,'prices/'+env.STRIPE_PRICE)
+  if(price.id!==env.STRIPE_PRICE||!price.active||price.type!=='recurring'||!price.recurring?.interval)return reply({error:'Recurring plan unavailable'},409)
   const session=await stripe(env,'checkout/sessions',{mode:'subscription',client_reference_id:id,'line_items[0][price]':env.STRIPE_PRICE,'line_items[0][quantity]':1,success_url:u.origin+'/?session={CHECKOUT_SESSION_ID}',cancel_url:u.origin},'atelier-'+await digest([id,env.STRIPE_PRICE,u.origin,Math.floor(Date.now()/1800000)].join('|')))
   return reply({url:session.url})
  }
  if(path==='/api/render'){
   if(!gpu||!store)return disabled()
-  if(!env.RENDER_URL.startsWith('https://'))return invalid()
+  if(!encoderURL(env.RENDER_URL))return invalid()
   const queue=env.RENDER_URL.replace(/\/encode$/, '/jobs')
   if(data.job){
    if(!uuid(data.job)||!await store.get(prefix+'jobs/'+data.job))return invalid()

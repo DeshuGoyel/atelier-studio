@@ -479,3 +479,25 @@ test('v4 preference tie favours most recent selection',()=>{
  const history=['warm','energy','warm','energy'].map(directorMood=>({directorMood}))
  assert.equal(env.favoriteSettings(history).directorMood,'energy')
 })
+test('director caption placement follows revised in-points',()=>{
+ const clips=[{m:1,n:48,offset:24}]
+ const words=[{word:'hello',start:1.5,end:2}]
+ assert.equal(env.directorCaptions(clips,1,[],words)[0].start,12)
+ clips[0].offset=36
+ assert.equal(env.directorCaptions(clips,1,[],words)[0].start,0)
+ clips[0].offset=60
+ assert.throws(()=>env.directorCaptions(clips,1,[],words))
+})
+test('Adobe bridge surfaces partial exports',()=>{
+ const out=env.decodeTemplate({format:'atelier-ae-1',layers:[{}],skipped:3,flatten:2})
+ assert.equal(out.skipped,3);assert.equal(out.flatten,2)
+})
+test('Adobe queue script stages only confirmed active comp',()=>{
+ class CompItem{duration=8}
+ const activeItem=new CompItem(),item={}
+ let calls=0
+ const ctx={CompItem,app:{project:{activeItem,renderQueue:{items:{add(c){assert.equal(c,activeItem);calls++;return item}}}}},confirm:()=>false,alert(){}}
+ const code=readFileSync('web/QueueComposition.jsx','utf8')
+ vm.runInNewContext(code,ctx);assert.equal(calls,0)
+ ctx.confirm=()=>true;vm.runInNewContext(code,ctx);assert.equal(calls,1);assert.equal(item.timeSpanDuration,8)
+})

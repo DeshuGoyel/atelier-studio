@@ -16,7 +16,7 @@ function trackReader(track,fallback){
 }
 function decodeTemplate(input){
  if(!Array.isArray(input?.layers)||!input.layers.length||input.layers.length>100)throw Error('Expected 1–100 template layers.')
- if(input.format==='atelier-ae-1')return {layers:input.layers,skipped:0}
+ if(input.format==='atelier-ae-1')return {layers:input.layers,skipped:Number.isSafeInteger(input.skipped)&&input.skipped>0?input.skipped:0,flatten:Number.isSafeInteger(input.flatten)&&input.flatten>0?input.flatten:0}
  const {fr,w,h,ip=0,op}=input
  if(![fr,w,h,ip,op].every(Number.isFinite)||fr<1||fr>240||w<=0||h<=0||op<=ip||op-ip>fr*120)throw Error('Use AE bridge JSON or a Lottie composition up to two minutes.')
  const assets=new Map((input.assets||[]).map(x=>[x.id,x])),layers=[]
