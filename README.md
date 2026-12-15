@@ -270,3 +270,9 @@ Use Service status to verify storage, the encoder and recurring price. Checkout 
 - GPU Compose includes an authenticated readiness check. Run a single service process per private job volume behind HTTPS ingress. Finished or failed job files expire after 24 hours and cleanup runs every ten minutes. Test CPU locally with python3 tests/encoding_test.py. Verify NVENC on the target machine before routing customer traffic.
 - Use Stripe test mode for checkout and portal validation. Live recurring price checkout stays blocked unless ACTIVATE_LIVE_BILLING=1 is explicitly configured. Enable only after merchant setup, pricing approval and end-to-end test checkout. Keep credentials in secret storage. The feature switch does not create a plan.
 - Internal tests cover access checks, expiry, provider jobs, billing and media processing. An independent assessment must be scheduled separately with an authorized reviewer.
+
+### Browser benchmark
+
+Import source videos, run AI Director, apply the cut, then use Export and Start export. Keep the tab visible. Download benchmark JSON from the recorded draft dialog. The report measures planning and real-time WebM recording separately. It excludes import, manual review, download and subsequent cloud conversion. A 60-second WebM takes about 60 seconds to record before adding planning time. The faster offline FFmpeg benchmark measures a different workflow.
+
+Changing source IDs, offsets or shot lengths invalidates the combined measurement. Frame rate and duration in this report are targets. Verify the saved media separately for actual frame count, sound, image quality and editorial continuity.

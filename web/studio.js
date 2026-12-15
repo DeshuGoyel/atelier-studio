@@ -149,6 +149,7 @@ const orig=[cv.width,cv.height];let factor=1
 function sizes(){factor=+$('resolution').value;$('dims').textContent=orig.map(v=>v*factor).join(' × ')+' · local WebM · high resolutions may drop frames'}
 $('resolution').onchange=sizes;sizes()
 $('render').onclick=async()=>{
+const recordStart=performance.now()
 if(!window.MediaRecorder||!cv.captureStream||!MediaRecorder.isTypeSupported('video/webm'))return noticeDialog('WebM recording unavailable. Try desktop Chrome.')
 $('render').disabled=true;cv.width=orig[0]*factor;cv.height=orig[1]*factor;seek(0)
 try{
@@ -158,7 +159,9 @@ let stream=cv.captureStream(24);if(p.foley||p.music>=0||p.clips.some(c=>media[c.
 rec=new MediaRecorder(stream,{mimeType:'video/webm',videoBitsPerSecond:6000000*factor*factor})
 let cancel=false
 rec.ondataavailable=e=>parts.push(e.data)
-rec.onstop=()=>{[cv.width,cv.height]=orig;paint();clearInterval(progress);stream.getVideoTracks()[0].stop();rec=null;$('box').close();$('box').oncancel=null;if(cancel)return;let blob=new Blob(parts,{type:'video/webm'});popup('<h3>Draft recorded</h3><small>'+Math.round(blob.size/1024)+' KB</small><video preload=auto controls style="width:100%"></video><button id=download class=accent>Download WebM</button> <button id=gpu>Cloud MP4</button><small id=gpuResult></small>');$('box').querySelector('video').src=URL.createObjectURL(blob);$('gpu').onclick=()=>gpuExport(blob);$('download').onclick=()=>download(blob,p.title+'.webm')}
+rec.onstop=()=>{
+const metrics=recordingMetrics(latestDirectorRun,p.clips,(performance.now()-recordStart)/1000,parts.reduce((s,b)=>s+b.size,0),cv.width,cv.height,issues.length,t>=duration()-1)
+;[cv.width,cv.height]=orig;paint();clearInterval(progress);stream.getVideoTracks()[0].stop();rec=null;$('box').close();$('box').oncancel=null;if(cancel)return;let blob=new Blob(parts,{type:'video/webm'});popup('<h3>Draft recorded</h3><small>'+Math.round(blob.size/1024)+' KB</small><video preload=auto controls style="width:100%"></video><button id=download class=accent>Download WebM</button> <button id=gpu>Cloud MP4</button><small id=gpuResult></small>');$('box').querySelector('video').src=URL.createObjectURL(blob);$('gpu').onclick=()=>gpuExport(blob);$('download').onclick=()=>download(blob,p.title+'.webm');showMetrics(metrics)}
 $('box').innerHTML='<h3>Recording draft</h3><progress max="'+duration()+'"></progress> <button id=cancel>Cancel</button>'
 $('cancel').onclick=$('box').oncancel=()=>{cancel=true;stop()}
 let progress=setInterval(()=>$('box').querySelector('progress').value=t,100)

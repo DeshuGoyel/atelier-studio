@@ -69,7 +69,7 @@ function assemblyPanel(direct){
  <div class=line><button id=assemblyScan class=accent>Build reel</button><button id=assemblyStop disabled>Stop scan</button><button id=assemblyApply disabled>Apply to timeline</button></div>
  <div id=assemblyReview></div>`)
  const box=$('box'),list=$('assemblyList'),apply=$('assemblyApply'),review=$('assemblyReview'),stop=$('assemblyStop'),model=$('assemblyModel')
- let rev=0,draft,vision=false
+ let rev=0,draft,vision=false,metrics
  let history=[]
  if(direct){
   try{const saved=JSON.parse(studioStorage.directorTaste||'[]');if(Array.isArray(saved))history=saved.filter(x=>x&&typeof x==='object').slice(-12)}catch{}
@@ -278,6 +278,10 @@ function assemblyPanel(direct){
    }
    apply.disabled=false
    update()
+   metrics=directorMetrics(items,draft,route,(performance.now()-began)/1000)
+   const summary=document.createElement('p')
+   summary.textContent='Benchmark · '+metrics.sourceSeconds.toFixed(1)+'s main footage → '+metrics.selectedSeconds.toFixed(1)+'s cut · '+metrics.planningSeconds.toFixed(2)+'s planning. Export after applying to measure recording time. Import and review excluded.'
+   review.append(summary)
   }catch(e){if(live())throw e}finally{stop.disabled=true}
  })
  apply.onclick=()=>{if(draft){pause()
@@ -285,6 +289,7 @@ function assemblyPanel(direct){
   const settings=remember&&Object.fromEntries(['directorMood','assemblyPace','arcMode','cutPick'].map(k=>[k,$(k).value]))
   const coverage=direct&&$('nextCoverage').checked
   switchFilm(draft,extra)
+  latestDirectorRun=metrics
   if(coverage)$('videoQuick').click()
   if(remember)try{studioStorage.directorTaste=JSON.stringify([...history,settings].slice(-12))}catch{notice('Cut applied. Settings could not be saved.')}}}
 }
@@ -530,4 +535,31 @@ function directorCaptions(clips,m,cues,words){
  const rows=words?.length?wordCaptions(words,clips,m):mapCaptions(cues,clips,m)
  if(!rows.length)throw Error('No speech matches the current trims. Adjust the source positions or disable captions.')
  return rows.map(row=>({...row,speech:true,id:uid(),kind:'text',m:null,keys:[{...base,Y:82,frame:0}],font:'Arial',color:'#ffffff',ease:'Smooth'}))
+}
+
+// Run data is session-only and contains no filenames, prompts or captions.
+let latestDirectorRun=null
+function cutSignature(clips){return JSON.stringify(clips.map(c=>[c.m,c.offset,c.n]))}
+function directorMetrics(items,clips,route,seconds){
+ return {sourceCount:items.length,sourceSeconds:items.reduce((a,c)=>a+c.frames,0)/24,
+  selectedSeconds:clips.reduce((a,c)=>a+c.n,0)/24,shotCount:clips.length,
+  planningSeconds:seconds,route,signature:cutSignature(clips)}
+}
+function recordingMetrics(run,clips,elapsed,bytes,width,height,issues,finished){
+ const matched=run?.signature===cutSignature(clips)
+ const planned=matched?run.planningSeconds:null
+ const combined=matched?planned+elapsed:null
+ return {scope:'Browser WebM · excludes import, review and download. Quality checks are timeline checks only.',
+  sourceCount:matched?run.sourceCount:null,sourceSeconds:matched?run.sourceSeconds:null,route:matched?run.route:null,
+  planningSeconds:planned,recordingSeconds:elapsed,combinedSeconds:combined,
+  outputTargetSeconds:clips.reduce((a,c)=>a+c.n,0)/24,shots:clips.length,
+  targetFps:24,width,height,bytes,issueCount:issues,playbackReachedEnd:finished,
+  withinMinute:matched&&finished&&bytes>0?combined<=60:null}
+}
+function showMetrics(report){
+ const note=document.createElement('p'),button=document.createElement('button')
+ note.textContent=(report.planningSeconds==null?'No matching Director plan':('Planning '+report.planningSeconds.toFixed(2)+'s'))+' · Recording '+report.recordingSeconds.toFixed(2)+'s'+(report.combinedSeconds==null?'':' · Combined '+report.combinedSeconds.toFixed(2)+'s')+' · '+report.issueCount+' timeline warnings'+(report.playbackReachedEnd&&report.bytes?'':' · Recording incomplete')
+ button.textContent='Download benchmark JSON'
+ button.onclick=()=>download(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),'ATELIER-browser-benchmark.json')
+ $('box').append(note,button)
 }

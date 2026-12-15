@@ -509,3 +509,35 @@ test('generation only imports completed jobs while the selected scene is active'
  assert.equal(await env.followGeneration(()=>active,async()=>{active=false;return done},async()=>{},()=>{}),undefined)
  await assert.rejects(env.followGeneration(()=>true,async()=>({status:'failed'}),async()=>{},()=>{}))
 })
+test('browser benchmark distinguishes target length and combined processing time',()=>{
+ const clips=[{m:1,n:1440,offset:0}]
+ const run=env.directorMetrics([{frames:2160}],clips,'local',2)
+ const report=env.recordingMetrics(run,clips,60,5000,720,1280,0,true)
+ assert.equal(report.sourceSeconds,90);assert.equal(report.combinedSeconds,62)
+ assert.equal(report.withinMinute,false)
+ assert.equal(env.recordingMetrics(run,clips,3,100,720,1280,0,false).withinMinute,null)
+ clips[0].offset++
+ assert.equal(env.recordingMetrics(run,clips,3,100,720,1280,0,true).combinedSeconds,null)
+})
+test('WebM recorder stop produces a benchmark reflecting measured elapsed time',async()=>{
+ const nodes={},children=[]
+ const $=id=>nodes[id]??={prepend(){},append(...els){children.push(...els)},close(){},querySelector(){return {}},value:'1'}
+ class Recorder{
+  static isTypeSupported(){return true}
+  start(){this.ondataavailable({data:new Blob(['demo'])})}
+ }
+ const context={$,document:{createElement:()=>({})},window:{MediaRecorder:Recorder,addEventListener(){}},MediaRecorder:Recorder,Blob,URL,
+  cv:{width:720,height:1280,captureStream:()=>({getVideoTracks:()=>[{stop(){}}]})},
+  performance:{now:()=>context.ms},ms:0,p:{music:-1,clips:[{m:0,n:48,offset:0}]},media:[{el:{}}],audio:{resume(){}},rec:null,
+  duration:()=>48,selected:()=>({m:0}),auditFilm:()=>[],popup(){},paint(){},seek(){},setInterval(){},clearInterval(){},
+  play(){context.ms=2250;context.t=47;context.rec.onstop()},download(blob){context.output=blob}}
+ vm.createContext(context)
+ vm.runInContext(readFileSync('web/montage.js','utf8'),context)
+ const studio=readFileSync('web/studio.js','utf8')
+ vm.runInContext(studio.slice(studio.indexOf('function exportMovie()'),studio.indexOf('function noticeDialog(')),context)
+ vm.runInContext('latestDirectorRun=directorMetrics([{frames:96}],p.clips,"local",1);exportMovie()',context)
+ await $('render').onclick()
+ children.find(x=>x.textContent==='Download benchmark JSON').onclick()
+ const report=JSON.parse(await context.output.text())
+ assert.equal(report.combinedSeconds,3.25);assert.equal(report.bytes,4);assert.equal(report.withinMinute,true)
+})
