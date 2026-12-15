@@ -57,6 +57,7 @@ function assemblyPanel(direct){
 
  panel(direct?'AI Director · v5':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark B-roll separately. Edit its local tags to match dialogue or scene descriptions. Unmatched clips use even spacing. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
  <div id=assemblyList></div>
+ ${direct?'<button id=describeCovers disabled>Suggest B-roll tags · OpenAI vision</button><small id=coverHelp>Optional · requires configured vision. Review suggested tags before building the cut.</small>':''}
  <div class=line><label>Seconds <input id=assemblyTime type=number min=1 max=120 value=15></label><select id=assemblyPace aria-label="Shot length"><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select>
  <select id=assemblyOrder aria-label="Order"><option value=mix>Alternate sources</option><option value=group>Group by source</option></select></div>
  ${direct?'<label>First cut <select id=cutPick><option>Recommended</option><option>Balanced</option><option>Punchy</option><option>Slow build</option><option>Reference rhythm</option></select></label><p class=tip>Local ranking considers detail, pacing, repetition and subtitle boundaries. Only the chosen cut goes to your selected model.</p><label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
@@ -101,6 +102,7 @@ function assemblyPanel(direct){
    const tag=document.createElement('input')
    tag.type='text';tag.maxLength=120;tag.placeholder='Describe this B-roll'
    tag.value=item.name.replace(/\.[^.]+$/,'').slice(0,120)
+   tag.setAttribute('aria-label','B-roll tags for '+item.name)
    tag.hidden=true;tag.oninput=clear
    role.addEventListener('change',()=>{tag.hidden=role.value!=='cover'})
    label.append(role,tag)
@@ -116,10 +118,31 @@ function assemblyPanel(direct){
  }
  if(direct){$('assemblyScan').textContent='Direct first cut';$('assemblyOrder').value='group';$('assemblyBrief').placeholder='Describe the story and visual style'}
  if(list.children.length<(direct?1:2)){report(direct?'Import a video first.':'Import at least two videos into the media vault.');$('assemblyScan').disabled=true;return}
+ if(direct)action('describeCovers',async()=>{
+  const rows=Array.from(list.querySelectorAll('input:checked')).filter(x=>x.parentElement.querySelector('select')?.value==='cover')
+  if(!rows.length||rows.length>12)throw Error('Mark 1–12 selected videos as B-roll first.')
+  const fields=rows.map(x=>x.parentElement.querySelector('input[type=text]'))
+  if(!confirm('Send three sampled frames per selected B-roll clip ('+rows.length+' clips) to OpenAI for paid visual tagging? This clears the current draft. Filenames, tags and audio stay local.'))return
+  clear()
+  const token=rev,active=()=>token===rev&&list.isConnected&&box.open
+  const pictures=[]
+  for(const row of rows){
+   const m=media[+row.value]
+   report('Sampling B-roll '+(pictures.length+1)+' / '+rows.length)
+   pictures.push(await storyStrip(m,{offset:0,n:Math.floor(m.el.duration*24)}))
+   if(!active())return
+  }
+  report('Identifying visible subjects and actions…')
+  const result=await postJSON('vision',{pictures,prompt:'',tagCovers:true})
+  if(!active())return
+  const updated=mergeCoverTags(fields.map(f=>f.value),result.tags)
+  fields.forEach((field,i)=>{field.value=updated[i]})
+  report('Suggested tags added. Review each B-roll field before directing the cut.')
+ })
  account().then(a=>{
   if(!model.isConnected)return
   vision=!!a.vision
-  if(direct)$('autoSpeech').disabled=!a.whisper
+  if(direct){$('autoSpeech').disabled=!a.whisper;$('describeCovers').disabled=!vision}
   if(vision)model.add(new Option('OpenAI vision · up to 12 shots','frames'))
   for(const x of a.planners||[])model.add(new Option(x.label,x.id))
  }).catch(()=>{})
@@ -396,6 +419,20 @@ function directArc(clips,mode){
   const phase=Math.round(i*4/Math.max(1,clips.length-1))
   const transition=!i||c.n<24?'Cut':i===clips.length-1?'Fade':phase===2&&mode==='demo'?'Slide':'Cut'
   return {...c,beat:c.beat||arc[phase],transition,Push:[8,3,6,4,2][phase]}
+ })
+}
+function mergeCoverTags(local,tags){
+ if(!Array.isArray(tags)||tags.length!==local.length)throw Error('Incomplete visual tags.')
+ return local.map((text,i)=>{
+  if(typeof tags[i]!=='string'||!tags[i].trim())throw Error('Missing visual tags.')
+  const known=new Set(text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u))
+  let value=text.trim()
+  for(const token of tags[i].match(/[\p{L}\p{M}\p{N}]+/gu)||[]){
+   if(known.has(token.toLowerCase())||value.length+token.length+1>120)continue
+   value=(value+' '+token).trim()
+   known.add(token.toLowerCase())
+  }
+  return value
  })
 }
 function assignCoverage(slots,clips,assets,cues,brief){

@@ -368,3 +368,23 @@ test('live recurring prices require explicit activation before checkout',async()
   assert.equal(result.status,403);assert.equal(calls,1)
  }finally{global.fetch=old}
 })
+test('B-roll vision maps suggestions by index and rejects incomplete or malformed output',async()=>{
+ const old=global.fetch
+ let clips=[{index:1,tags:'roof छत'},{index:0,tags:'garden',unused:'ignored'}]
+ const run=()=>post('vision',{tagCovers:true,prompt:'',pictures:Array(2).fill('data:image/jpeg;base64,YQ==')},{OPENAI_API_KEY:'mock'})
+ try{
+  global.fetch=async(url,opts)=>{
+   const body=JSON.parse(opts.body)
+   assert.equal(body.store,false)
+   assert.match(body.instructions,/visible objects/)
+   return Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({clips})}]}]})
+  }
+  assert.deepEqual(await (await run()).json(),{tags:['garden','roof छत']})
+  clips[0].index=0
+  assert.equal((await run()).status,400)
+  clips.pop()
+  assert.equal((await run()).status,400)
+  global.fetch=async()=>Response.json({output:[]})
+  assert.equal((await run()).status,502)
+ }finally{global.fetch=old}
+})

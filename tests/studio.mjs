@@ -654,3 +654,9 @@ test('B-roll prioritizes a scene match and avoids dark samples and overrun',()=>
  assert.equal(cover.sourceIn+cover.end-cover.start,96)
  assert.match(cover.text,/shot description/)
 })
+test('B-roll suggestions preserve user terms and deduplicate across scripts',()=>{
+ const tags=env.mergeCoverTags(['Garden','x'.repeat(119)],['garden बगीचा trees trees','river'])
+ assert.equal(tags[0],'Garden बगीचा trees')
+ assert.equal(tags[1].length,119)
+ assert.throws(()=>env.mergeCoverTags(['garden'],[]))
+})

@@ -307,3 +307,6 @@ Open Blender in ATELIER and enable scene titles to convert up to 32 titles into 
 
 ### Local B-roll placement
 In AI Director, mark imported videos as B-roll. Edit the filename-derived tags using words from dialogue or scene descriptions. Tags stay local. Matching uses shared words in timed subtitles, shot descriptions and the brief. It does not translate or identify objects. The editor samples up to 24 frames per B-roll source to choose an in-point using exposure and detail. Unmatched footage fills remaining slots by spacing. Existing cover layers block overlapping slots. Review shows the chosen file, reason and source offset. Changing a main trim recomputes placement before applying. Use the video layer inspector to adjust Source in afterwards.
+
+### Optional visual B-roll tags
+In AI Director, mark 1–12 selected videos as B-roll. Choose Suggest B-roll tags and approve the paid vision request. The browser assembles three sampled frames per clip into one JPEG strip. The tagging request excludes filenames, audio, existing tags and the editing brief. OpenAI returns suggested English and Hindi keywords. Review the editable fields before building a cut. Local matching works without vision. Sampling can miss short events. A server-side OpenAI key is required for suggestions.
