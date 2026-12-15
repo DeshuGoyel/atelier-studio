@@ -128,3 +128,17 @@ test('versioned recipe validation requires auth and rejects scripts',async()=>{
  assert.equal((await validate([{command:'run'}])).status,400)
  assert.equal((await validate([{Zoom:112,look:'Amber'}])).status,200)
 })
+test('render status checks ownership and returns only approved states',async()=>{
+ const old=globalThis.fetch,job=crypto.randomUUID()
+ const config={...env,RENDER_URL:'https://encoder.example/encode',RENDER_SECRET:'test-only'}
+ const key=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('owner'))).toString('hex')+'/jobs/'+job
+ map.set(key,{key})
+ const check=user=>app.fetch(new Request(host+'/api/render',{method:'POST',headers:{origin:host,'x-studio':'1','oai-authenticated-user-id':user,'content-type':'application/json'},body:JSON.stringify({job,statusOnly:true})}),config)
+ let calls=0
+ try{
+  globalThis.fetch=async url=>{calls++;assert.equal(url,'https://encoder.example/jobs/'+job+'/status');return Response.json({status:'encoding',internal:'private'})}
+  assert.equal((await check('visitor')).status,400)
+  assert.equal(calls,0)
+  assert.deepEqual(await (await check('owner')).json(),{status:'encoding'})
+ }finally{globalThis.fetch=old;map.delete(key)}
+})

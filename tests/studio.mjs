@@ -622,3 +622,10 @@ test('Adobe bridge samples parent scale and rotation and splits source text',()=
  layer.parent.threeDLayer=true
  assert.throws(run,/No supported/)
 })
+test('reference rhythm repeats unequal intervals and preserves source bounds',()=>{
+ const source={m:4,frames:300,samples:[{time:1,score:12},{time:7,score:5}]}
+ const rows=env.referenceRows(source,150,[{seconds:1},{seconds:2}])
+ assert.deepEqual(Array.from(rows,r=>r.n),[24,48,24,54])
+ assert.ok(rows.every((r,i)=>r.m===4&&r.offset+r.n<=300&&(!i||r.offset>=rows[i-1].offset+rows[i-1].n)))
+ assert.throws(()=>env.referenceRows(source,301,[{seconds:1}]))
+})

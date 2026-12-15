@@ -12,6 +12,9 @@ async def check():
             res=await client.post('/jobs',content=data)
             assert res.status_code==202
             await asyncio.gather(*tasks)
+            status_path='/jobs/'+res.json()['job']+'/status'
+            assert (await client.get(status_path)).json()=={'status':'ready'}
+            assert (await client.get(status_path,headers={'authorization':'Bearer wrong'})).status_code==401
             result=await client.get('/jobs/'+res.json()['job'])
             assert result.status_code==200 and result.content[4:8]==b'ftyp',result.status_code
             assert (await client.get('/ready')).status_code==200
@@ -20,6 +23,7 @@ async def check():
             folder.mkdir()
             (folder/'input.webm').write_bytes(data)
             (folder/'work.mp4').write_bytes(b'incomplete')
+            assert (await client.get('/jobs/'+folder.name+'/status')).json()['status']=='queued'
             await restore_queue()
             await asyncio.gather(*tasks)
             assert (await client.get('/jobs/'+folder.name)).status_code==200

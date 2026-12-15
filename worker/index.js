@@ -246,6 +246,13 @@ async function handle(req,env){
   const queue=env.RENDER_URL.replace(/\/encode$/, '/jobs')
   if(data.job){
    if(!uuid(data.job)||!await store.get(prefix+'jobs/'+data.job))return invalid()
+   if(data.statusOnly===true){
+    const status=await fetch(queue+'/'+data.job+'/status',{headers:{Authorization:'Bearer '+env.RENDER_SECRET},redirect:'error',signal:AbortSignal.timeout(10000)})
+    if(status.status===404)return reply({status:'expired or unavailable'})
+    if(!status.ok)return reply({error:'Status unavailable'},502)
+    const state=(await status.json()).status
+    return ['queued','encoding','ready','failed'].includes(state)?reply({status:state}):reply({error:'Invalid encoder response'},502)
+   }
    const result=await fetch(queue+'/'+data.job,{headers:{Authorization:'Bearer '+env.RENDER_SECRET},redirect:'error'})
    if(!result.ok)return reply({error:'Job expired or failed'},502)
    if(result.status===202)return reply({status:'pending'},202)

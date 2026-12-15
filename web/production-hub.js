@@ -90,9 +90,23 @@ function roomPanel(){
  })
 }
 async function jobPanel(){
- panel('Encoding jobs','<p>Refresh jobs submitted from this browser. Download completed MP4s promptly. Jobs can expire after 24 hours.</p><div id=jobList></div>')
+ panel('Encoding jobs','<p>Status refreshes every 15 seconds while this panel is open. Download completed MP4s promptly. Jobs can expire after 24 hours.</p><div id=jobList></div>')
  for(const job of JSON.parse(studioStorage.studioJobs||'[]')){
   const b=document.createElement('button');b.id='job'+job;b.textContent='Check · '+job.slice(0,8);$('jobList').append(b)
+  const label=document.createElement('span')
+  $('jobList').append(label)
+  const live=()=>label.isConnected&&$('box').open
+  async function refreshStatus(){
+   if(!live())return
+   try{
+    const {status}=await postJSON('render',{job,statusOnly:true})
+    if(!live())return
+    label.textContent=' · '+status
+    if(status==='ready')b.textContent='Download MP4 · '+job.slice(0,8)
+    if(status==='queued'||status==='encoding')setTimeout(refreshStatus,15000)
+   }catch{label.textContent=' · status unavailable, check manually'}
+  }
+  refreshStatus()
   action(b.id,async()=>{
    const r=await api('render',{job})
    if(r.status===202)return report('Pending · check again later.')

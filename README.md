@@ -294,3 +294,10 @@ Run `ATELIER_BENCH=1 node --test tests/director-benchmark.mjs` with FFmpeg and F
 
 ### Editable template bridge
 In After Effects, open a licensed composition and run the current Atelier.jsx. The bridge samples centered transforms through 2D parent chains up to 32 nodes at 24 fps. Changes to text, font, size or fill produce separate editable segments. Import matching footage first and review JSON in AE & Lottie templates. Lottie text changes are also split. Export limits are 120 seconds per layer, 100 segments and 4 MB. Long tracks split at 1,500 keys. Check skipped layers, font substitution, off-canvas positions, rotations beyond ±180 degrees and editor scale limits. Use the flattened Adobe render route for unsupported effects, mirrored or nonuniform transforms, 3D and precompositions. The exporter is tested against simulated Adobe objects. Native Adobe runtime verification is pending.
+
+### Reference timing, UHD and queue monitoring
+In AI Director choose one main video, attach a reference and select **Reference rhythm** under First cut. The editor cycles through detected shot lengths and corresponding grades, scores local source windows, and fits the target duration. It requires two detected cuts and ignores music onset sync for this variant. Review speech boundaries and transitions before publishing.
+
+For local UHD use `node scripts/montage.mjs output.mp4 15 source.mp4 --director --uhd --landscape`. Remove --landscape for portrait. The MP4 is 3840 × 2160 or 2160 × 3840 at 24 fps with aspect-preserving padding. Lower-resolution sources are scaled. This flag applies to the local CLI.
+
+Production tools → Encoding jobs checks job state every 15 seconds while open. Deploy the updated encoder service alongside the worker. Its authenticated /jobs/{job}/status endpoint returns queued, encoding, ready or failed without transferring video. The worker checks job ownership first. A missing job or old encoder can show expired or unavailable. Manual download remains available. Status requests do not consume render credits.

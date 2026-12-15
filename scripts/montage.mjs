@@ -14,7 +14,7 @@ const director=args.includes('--director')
 if((brief&&!srt)||(srt&&(!director||inputs.length!==1)))throw Error('Use --srt=source.srt with --director and one video for transcript editing.')
 const target=Number(seconds)*24
 const blend=args.includes('--blend'),mix=!args.includes('--group'),mute=args.includes('--mute')
-if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--director','--blend','--group','--mute','--slow','--landscape'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--group] [--slow] [--landscape] [--mute] [--blend]')
+if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--director','--blend','--group','--mute','--slow','--landscape','--uhd'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--group] [--slow] [--landscape] [--uhd] [--mute] [--blend]')
 const output=resolve(file),manifest=output+'.cuts.json'
 for(const f of [output,manifest,output+'.report.json',...srt?[output+'.srt']:[],...blend?[output+'.blend']:[]])if(existsSync(f))throw Error('Choose a new output filename')
 if(new Set(inputs.map(x=>basename(x).toLowerCase())).size!==inputs.length)throw Error('Use unique source names')
@@ -61,7 +61,8 @@ if(director)ctx.rankCuts(variants,sources,pace,cues,brief)
 const rows=director?variants[0].rows:ctx.reelPlan(sources,target,pace,mix)
 const captions=srt?ctx.mapCaptions(cues,rows,0):[]
 const stamp=f=>new Date(Math.round(f*1000/24)).toISOString().slice(11,23).replace('.',',')
-const [w,h]=args.includes('--landscape')?[1280,720]:[720,1280]
+const uhd=args.includes('--uhd')
+const [w,h]=(args.includes('--landscape')?[1280,720]:[720,1280]).map(n=>uhd?n*3:n)
 const filters=[],labels=[],video=[],sound=[]
 const audio=!mute&&sources.some(s=>s.audio)
 for(const [i,{m,start,offset,n}] of rows.entries()){
@@ -100,6 +101,6 @@ if(director){
 
 if(captions.length)writeFileSync(output+'.srt',captions.map((c,i)=>[i+1,stamp(c.start)+' --> '+stamp(c.end),c.text].join('\n')).join('\n\n')+'\n',{flag:'wx'})
 const elapsed=(performance.now()-started)/1000
-const report={inputSeconds:sources.reduce((n,s)=>n+s.duration,0),captionCount:captions.length,sourceCues:cues.length,elapsed,minuteTimingMet:director&&target===1440&&elapsed<=60,audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio}
+const report={width:w,height:h,inputSeconds:sources.reduce((n,s)=>n+s.duration,0),captionCount:captions.length,sourceCues:cues.length,elapsed,minuteTimingMet:director&&target===1440&&elapsed<=60,audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio}
 writeFileSync(output+'.report.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)

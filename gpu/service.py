@@ -38,11 +38,13 @@ async def process_job(folder):
     async with lock:
         try:
             (folder/'work.mp4').unlink(missing_ok=True)
+            (folder/'running').touch()
             await asyncio.to_thread(encode,folder/'input.webm',folder/'work.mp4')
             (folder/'work.mp4').rename(folder/'done.mp4')
         except Exception:
             (folder/'failed').touch()
         finally:
+            (folder/'running').unlink(missing_ok=True)
             if (folder/'failed').exists() or (folder/'done.mp4').exists():
                 (folder/'input.webm').unlink(missing_ok=True)
                 (folder/'work.mp4').unlink(missing_ok=True)
@@ -67,6 +69,18 @@ async def enqueue(request:Request):
     except BaseException:
         shutil.rmtree(folder,ignore_errors=True)
         raise
+@app.get('/jobs/{job}/status')
+async def job_status(job:uuid.UUID,request:Request):
+    authorized(request)
+    folder=spool/str(job)
+    if not job_directory(folder) or expired(folder):raise HTTPException(404)
+    state='queued'
+    for marker,status in [('done.mp4','ready'),('failed','failed'),('running','encoding')]:
+        if (folder/marker).exists():
+            state=status
+            break
+    return Response(json.dumps({'status':state}),media_type='application/json',headers={'Cache-Control':'no-store'})
+
 @app.get('/jobs/{job}')
 async def fetch_job(job:uuid.UUID,request:Request):
     authorized(request)
@@ -123,6 +137,7 @@ async def restore_queue():
         if (folder/'done.mp4').exists() or (folder/'failed').exists():
             (folder/'input.webm').unlink(missing_ok=True)
         elif (folder/'input.webm').is_file():
+            (folder/'running').unlink(missing_ok=True)
             schedule(folder)
         elif (folder/'upload.part').exists():
             (folder/'upload.part').unlink()

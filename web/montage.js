@@ -59,10 +59,10 @@ function assemblyPanel(direct){
  <div id=assemblyList></div>
  <div class=line><label>Seconds <input id=assemblyTime type=number min=1 max=120 value=15></label><select id=assemblyPace aria-label="Shot length"><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select>
  <select id=assemblyOrder aria-label="Order"><option value=mix>Alternate sources</option><option value=group>Group by source</option></select></div>
- ${direct?'<label>First cut <select id=cutPick><option>Recommended</option><option>Balanced</option><option>Punchy</option><option>Slow build</option></select></label><p class=tip>Local ranking considers detail, pacing, repetition and subtitle boundaries. Only the chosen cut goes to your selected model.</p><label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
+ ${direct?'<label>First cut <select id=cutPick><option>Recommended</option><option>Balanced</option><option>Punchy</option><option>Slow build</option><option>Reference rhythm</option></select></label><p class=tip>Local ranking considers detail, pacing, repetition and subtitle boundaries. Only the chosen cut goes to your selected model.</p><label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
  ${direct?'<label><input type=checkbox id=autoSpeech disabled> Transcribe one main video with Whisper · paid, requires confirmation</label><label><input type=checkbox id=directorSubs> Add editable speech captions from SRT or Whisper</label><label><input type=checkbox id=nextCoverage> Open Generate B-roll after applying for review</label><label>Opening motion title <input id=motionIntro maxlength=70 placeholder="Optional title"></label><label><input type=checkbox id=onsetSync> Align cuts to strong attacks in matched or project music · subtitles take priority</label><label><input type=checkbox id=learnDirector> Remember applied settings on this device</label><button id=useTaste>Use frequent settings</button><button id=forgetTaste>Clear history</button>':''}
  <input id=assemblyBrief placeholder="Warm, cinematic, no bars" maxlength=500>
- <label>Reference pace & colour · optional <input type=file id=assemblyRef accept="video/*"></label>
+ <label>Reference pace & colour · Reference rhythm requires one main video and ignores music sync <input type=file id=assemblyRef accept="video/*"></label>
  <select id=assemblyModel aria-label="Styling"><option value=local>Local styling</option><option value=smart>Auto · vision if available</option></select>
  <label><input type=checkbox id=assemblySilent> Mute original clips and keep project music</label>
  <p class=tip>Applying replaces the main track. Existing layers stay fixed. Undo restores the previous cut.</p>
@@ -169,6 +169,14 @@ function assemblyPanel(direct){
    if(!live())return
    const targetPace=reference?.style.seconds?Math.round(reference.style.seconds*24):pace
    const options=direct?cutOptions(items,total,targetPace,mix,cues,brief,$('arcFix').checked):[{rows:reelPlan(items,total,targetPace,mix)}]
+   if(direct){
+    const rhythm=items.length===1&&reference?.steps?.length>=2
+    if(!rhythm&&$('cutPick').value==='Reference rhythm')throw Error('Use one main source and a reference with at least two detected cuts.')
+    if(rhythm){
+     const rows=referenceRows(items[0],total,reference.steps)
+     options.push(improveCut({name:'Reference rhythm',rows,refined:{changes:0}},items,targetPace,cues,brief))
+    }
+   }
    let analyzed=0
    if(direct&&!cues.length&&!silent&&$('quietDirector').checked){
     for(const source of items){
@@ -195,7 +203,7 @@ function assemblyPanel(direct){
      }catch{}
      if(!live())return
      if(peaks?.length){
-      for(const option of options)option.synced=alignOnsets(option.rows,items,peaks)
+      for(const option of options)if(option.name!=='Reference rhythm')option.synced=alignOnsets(option.rows,items,peaks)
       syncNote='Music attacks detected · '+peaks.length
      }
     }
@@ -332,6 +340,28 @@ function trimLimits(draft,index,frames){
 }
 
 // Preserve source chronology while favouring motion at the opening and calm endings.
+function referenceRows(source,total,steps){
+ if(!Number.isSafeInteger(total)||total<24||total>2880||total>source.frames||!steps.length||steps.some(s=>!Number.isFinite(s.seconds)||s.seconds<=0))throw Error('Invalid reference timing.')
+ const rows=[],spare=source.frames-total
+ let start=0
+ while(start<total){
+  const length=Math.max(12,Math.round(steps[rows.length%steps.length].seconds*24))
+  const n=total-start-length<12?total-start:length
+  const lo=start+Math.floor(spare*start/total)
+  const hi=start+Math.floor(spare*(start+n)/total)
+  let offset=lo,best=-Infinity
+  for(const s of source.samples){
+   const frame=Math.round(s.time*24)
+   if(frame<lo||frame>=hi+n||s.score<=best)continue
+   offset=Math.max(lo,Math.min(hi,frame-Math.floor(n/2)))
+   best=s.score
+  }
+  rows.push({start,n,offset,m:source.m})
+  start+=n
+ }
+ return rows
+}
+
 function directedRows(items,total,pace,mix){
  const ranked=items.map(item=>({...item,samples:item.samples.map((s,i,a)=>{
   const prev=a[i-1]?.lum
