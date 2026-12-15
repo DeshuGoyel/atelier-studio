@@ -51,6 +51,7 @@ function teamStatus(){
  b.textContent=!sessionCut?'Team':sessionCut.offline?'Team · offline':sessionCut.latest>sessionCut.rev?'Team · new edits':'Team · v'+sessionCut.rev
 }
 async function syncIdleCut(current){
+ if(current.readOnly)return
  if(current.project!==p){current.auto=false;return}
  const idle=()=>current.project===p&&sessionCut===current&&current.auto&&!playing&&!rec&&!$('box').open&&!document.hidden&&!document.activeElement?.matches('input,textarea,select,[contenteditable]')
  if(!idle())return
@@ -86,7 +87,7 @@ function connectCut(info){
 }
 function teamPanel(){
  const linked=sessionCut
- panel('Team timeline','<p class=tip>Use the same source files in the same order. Titles, timing, clip volume, transitions, effects and grades are shared. Layers, music and footage stay local. Anyone with site access and the code can edit for 24 hours.</p><input id=teamCode placeholder="Timeline code" aria-label="Timeline code"><div class=line>'+(linked?'<button id=mergeCut class=accent>Review & sync</button><button id=leaveCut>Leave</button>'+(linked.canClose?'<button id=endCut>Close for everyone</button>':''):'<button id=makeCut>Create from this timeline</button><button id=joinCut>Review shared timeline</button>')+'</div><div id=cutDiff></div>')
+ panel('Team timeline','<p class=tip>Use the same source files in the same order. Titles, timing, clip volume, transitions, effects and grades are shared. Layers, music and footage stay local. Editor codes allow edits for 24 hours. Review codes allow reading only. Both require site access.</p><input id=teamCode placeholder="Timeline code" aria-label="Timeline code"><div class=line>'+(linked?'<button id=mergeCut class=accent>Review & sync</button><button id=leaveCut>Leave</button>'+(linked.canClose?'<button id=endCut>Close for everyone</button>':''):'<button id=makeCut>Create from this timeline</button><button id=joinCut>Review shared timeline</button>')+'</div><div id=cutDiff></div>')
  const input=$('teamCode'),area=$('cutDiff')
  const open=()=>area.isConnected&&$('box').open&&sessionCut===linked
  if(!linked){
@@ -105,7 +106,21 @@ function teamPanel(){
   toggle.type='checkbox';toggle.checked=!!linked.auto
   toggle.onchange=()=>{linked.auto=toggle.checked;linked.project=p}
   label.append(toggle,document.createTextNode(' Auto sync this cut every 4s when idle. Shares local scene edits. Conflicts pause sync.'))
-  area.before(label)
+  if(!linked.readOnly)area.before(label)
+  if(linked.canClose){
+   const show=document.createElement('input'),make=document.createElement('button'),revoke=document.createElement('button')
+   show.readOnly=true;show.placeholder='No review code';show.onclick=()=>show.select()
+   make.id='makeReview';revoke.id='revokeReview';revoke.textContent='Revoke review code'
+   area.before(show,make,revoke)
+   const render=()=>{show.value=linked.review||'';make.textContent=linked.review?'Replace review code':'Create review code';revoke.hidden=!linked.review}
+   render()
+   for(const [id,op] of [['makeReview','invite'],['revokeReview','revoke']])action(id,async()=>{
+    if(linked.review&&!confirm('Invalidate the existing review code?'))return
+    const result=await timelineCall({op,room:linked.room,rev:linked.rev})
+    linked.review=result.review;render();report(result.review?'Share the review code only.':'Review access revoked.')
+   })
+  }
+  if(linked.readOnly)$('mergeCut').textContent='Refresh read-only copy'
   input.value=linked.room;input.readOnly=true;input.onclick=()=>input.select()
   report('Local baseline v'+linked.rev+' · last seen v'+linked.latest+' · expires '+new Date(linked.expires).toLocaleString())
   $('leaveCut').onclick=()=>{sessionCut=null;teamStatus();teamPanel()}
@@ -121,12 +136,12 @@ function teamPanel(){
   area.replaceChildren()
   const local=await sceneSnapshot(),remote=await timelineCall({op:'read',room})
   if(!open()||input.value.trim()!==room)return
-  const {rows,changes,conflicts}=mergeTimeline(linked?.rows||local,local,remote.rows)
+  const {rows,changes,conflicts}=mergeTimeline(remote.readOnly?local:linked?.rows||local,local,remote.rows)
   const choices=[]
   const details=document.createElement('pre')
   details.className='teamReport'
   details.textContent=changes.map(x=>'Scene '+(x.i+1)+' · '+x.key+' · '+x.local+' → '+x.remote).join('\n')
-  if(linked)for(const [i,r] of local.entries())for(const k in r){
+  if(linked&&!remote.readOnly)for(const [i,r] of local.entries())for(const k in r){
    if(r[k]!==linked.rows[i][k]&&remote.rows[i][k]===linked.rows[i][k])details.textContent+='\nShare scene '+(i+1)+' · '+k+' · '+r[k]
   }
   area.append(details)
@@ -138,7 +153,7 @@ function teamPanel(){
   }
   report('Room v'+remote.rev+' · '+changes.length+' incoming changes · '+conflicts.length+' conflicts')
   const b=document.createElement('button')
-  b.id='acceptTeam';b.textContent=linked?'Apply & share merged edits':'Apply locally & join';b.className='accent';area.append(b)
+  b.id='acceptTeam';b.textContent=remote.readOnly?'Apply read-only copy locally':linked?'Apply & share merged edits':'Apply locally & join';b.className='accent';area.append(b)
   action(b.id,async()=>{
    for(const [c,select] of choices){
     if(!select.value)throw Error('Resolve every conflict first.')
@@ -147,7 +162,7 @@ function teamPanel(){
    if(JSON.stringify(await sceneSnapshot())!==JSON.stringify(local))throw Error('Local changes detected. Review again.')
    const merged=materializeCut(rows,p.clips,media,layers())
    if(!open()||!b.isConnected)return
-   const publish=linked&&JSON.stringify(rows)!==JSON.stringify(remote.rows)
+   const publish=linked&&!remote.readOnly&&JSON.stringify(rows)!==JSON.stringify(remote.rows)
    if(!publish&&(await timelineCall({op:'check',room})).rev!==remote.rev)throw Error('Timeline changed. Review again.')
    const state=publish?await timelineCall({op:'save',room,rev:remote.rev,rows}):remote
    if(!open()||!b.isConnected){notice('Review timeline again to refresh local edits.');return}

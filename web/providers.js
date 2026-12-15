@@ -28,7 +28,7 @@ $('videoQuick').onclick=async()=>{
  jobs.onchange=reset
  const key='atelier:hf:recent'
  let ids=[]
- try{ids=JSON.parse(localStorage.getItem(key)||'[]').filter(x=>typeof x==='string').slice(0,30)}catch{}
+ try{ids=JSON.parse(studioStorage.getItem(key)||'[]').filter(x=>typeof x==='string').slice(0,30)}catch{}
  function list(){jobs.replaceChildren(...ids.map(x=>new Option(x,x)))}
  list()
  action('genStart',async()=>{
@@ -37,7 +37,7 @@ $('videoQuick').onclick=async()=>{
   if(!confirm(paidVideoPrompt($('genModel').value)))return
   const r=await postJSON('higgsfield',{op:'submit',prompt,model:$('genModel').value,ratio:$('genRatio').value,sound:$('genSound').checked})
   ids=[r.job,...ids].slice(0,30);list();reset()
-  try{localStorage.setItem(key,JSON.stringify(ids))}catch{}
+  try{studioStorage.setItem(key,JSON.stringify(ids))}catch{}
   report('Submitted · refresh status in a moment.')
  })
  for(const op of ['check','cancel'])action(op==='check'?'genCheck':'genCancel',async()=>{

@@ -189,3 +189,29 @@ AI B-roll and Highlights accept runway (RUNWAY_API_KEY, Gen-4.5) and luma (REPLI
 Production tools → Local tools downloads atelier_local.py. Its ae mode launches Adobe aerender for a trusted licensed composition and needs an installed QuickTime output module. The MOV is flattened. Use the JSX bridge for editable supported layers. The comfy mode submits a fixed graph to local ComfyUI with an installed SD 1.5 checkpoint. The sam2 mode segments a still from one positive point using a local SAM 2.1 Tiny checkpoint. Use trusted model files only. See the panel for command examples. Run python3 tests/local_test.py for offline argument and graph checks.
 
 Blender → Opening text creates a separate Cycles scene with editable brass lettering, three lights, animated transforms and alpha over the opening three seconds. Requires Blender on the workstation. Blender with no denoising support is compatible. Keep original assets next to the project.
+
+## Managed workspace isolation
+
+Optional STUDIO_WORKSPACES is a JSON object keyed by an exact lowercase hostname. Use a unique id for each organization. Example for staging only
+
+    {"studio.example.com":{"id":"agency-one","name":"Agency One","color":"#dd5848","members":["trusted-platform-user-id"]}}
+
+Set this server-side only after attaching a domain and verifying a trusted identity gateway supplies the authenticated user header on every request including static assets. Do not expose the worker behind a proxy that accepts client-supplied identity. Unknown domains and nonmembers are denied. Managed domains use separate object prefixes, account identifiers, cloud jobs, team rooms, marketplace and scoped browser keys. Configure a separate deployment if provider secrets, Stripe accounts or compute must be independent. This does not provision DNS. Browser key separation does not encrypt a shared machine. Enabling managed mode changes storage locations and billing identities. Back up and migrate existing records before switching. Removing it restores the prior namespace.
+
+Team owners can create, replace or revoke a viewer code. Only share the viewer code with reviewers. It grants read-only access to the cut for its remaining 24-hour lifetime. Viewers can apply an editable copy locally. Revocation stops future reads, and cannot remove earlier local copies.
+
+## Combined Story Cut and template import
+
+Supply an SRT or enable transcription for a source MP4/WebM up to 24 MB. Optional vision pairs the transcript with up to 12 sampled frames and validates the model's ordered choices against your duration budget. A local reference may adjust the grade. The payment confirmation covers up to two calls. Review the proposal before applying.
+
+Production tools → AE & Lottie templates accepts simple 2D Lottie JSON compositions of up to 120 seconds and 100 layers. Match images by filename in the vault. Replace titles during review. Position, rotation, scale and opacity use linear sampling. Complex interpolation, original fonts, text animators, paths, parenting, mattes, effects, nested compositions and embedded assets are not reproduced. No script expressions are executed. Binary AEP files still require After Effects.
+
+Production tools → Service status → Test services checks a scoped storage listing, the encoder's authenticated one-frame check and the configured recurring price. No purchase, generation or user footage upload occurs. A successful price lookup alone does not verify the full billing lifecycle.
+
+## UHD export
+
+With Node 24, FFmpeg and FFprobe, run the following from this repository.
+
+    node scripts/highlights.mjs source.mp4 draft.mp4 15 --quiet --reference style.mp4 --brief "Warm highlights" --4k
+
+The CPU path fits the primary cut into 3840×2160 or 2160×3840 with padding as needed. It verifies the output frame count and dimensions. Upscaling does not restore lost source detail. The optional Blender manifest retains original source dimensions.

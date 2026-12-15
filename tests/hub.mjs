@@ -264,3 +264,64 @@ test('Runway and Luma jobs stay bound to stored model and owner',async()=>{
   }
  }finally{global.fetch=old}
 })
+test('review codes cannot publish, leak editor code, reissue or survive revocation',async()=>{
+ const row={source:'a'.repeat(64),title:'Demo',n:48,offset:0,Volume:100,fx:'None',motion:'Still',transition:'Cut',overlay:'None',look:'Amber',Zoom:100,Push:5,Exposure:100,Contrast:100,Saturation:100,Warmth:0}
+ const path='v1/timeline'
+ const {room}=await (await post(path,{op:'create',rows:[row]})).json()
+ const run=(op,token=room,rev=1,user='owner')=>post(path,{op,room:token,rev,rows:[row]}, {},user)
+ assert.equal((await run('invite',room,1,'guest')).status,403)
+ const {review}=await (await run('invite')).json()
+ assert.ok(review&&review!==room)
+ const viewer=await (await run('read',review,1,'guest')).json()
+ assert.equal(viewer.readOnly,true);assert.equal(viewer.room,review);assert.equal(viewer.canClose,false)
+ for(const op of ['save','invite','revoke','close'])assert.equal((await run(op,review)).status,403)
+ assert.equal((await run('save')).status,200)
+ assert.equal((await (await run('read',review)).json()).rev,2)
+ const newer=await (await run('invite',room,2)).json()
+ assert.equal((await run('read',review)).status,410)
+ assert.equal((await run('revoke',room,2)).status,200)
+ assert.equal((await run('read',newer.review)).status,410)
+})
+test('managed host membership and object namespace isolate shared catalog and rooms',async()=>{
+ const env={PROJECTS,STUDIO_WORKSPACES:JSON.stringify({'studio.example':{id:'red',name:'Red',members:['a','b']},'tenant.example':{id:'blue',name:'Blue',members:['a']}})}
+ const request=(host,user,data)=>app.fetch(new Request('https://'+host+'/api/v1/exchange',{method:'POST',headers:{origin:'https://'+host,'x-studio':'1','oai-authenticated-user-id':user},body:JSON.stringify(data)}),env)
+ const red='studio.example',blue='tenant.example'
+ const {key}=await (await request(red,'a',{op:'publish',title:'Private',steps})).json()
+ assert.ok(key)
+ assert.equal((await request(blue,'b',{op:'catalog'})).status,403)
+ assert.equal((await request('third.example','a',{op:'catalog'})).status,403)
+ assert.equal((await request(blue,'a',{op:'load',key})).status,400)
+ assert.equal((await request(red,'b',{op:'load',key})).status,200)
+ assert.deepEqual(await (await request(blue,'a',{op:'catalog'})).json(),[])
+ const {room}=await (await request(red,'a',{op:'create',steps})).json()
+ assert.equal((await request(blue,'a',{op:'read',room})).status,400)
+})
+test('vision ranking pairs source images with transcript indices and rejects bad mappings',async()=>{
+ const old=global.fetch
+ try{
+  const data={planner:'vision',brief:'site visit',units:[{n:24,text:'Intro'}],budget:48,indices:[0],pictures:['data:image/jpeg;base64,YQ==']}
+  const run=d=>post('story',d,{OPENAI_API_KEY:'mock'})
+  global.fetch=async(url,o)=>{
+   const parts=JSON.parse(o.body).input[0].content
+   assert.equal(parts[1].text,'Unit 0')
+   assert.equal(parts[2].type,'input_image')
+   return Response.json({output:[{content:[{type:'output_text',text:'[{"index":0,"beat":"Hook"}]'}]}]})
+  }
+  assert.equal((await run(data)).status,200)
+  assert.equal((await run({...data,indices:[1]})).status,400)
+  assert.equal((await run({...data,pictures:['invalid']})).status,400)
+ }finally{global.fetch=old}
+})
+test('service checks distinguish GPU and CPU and never create a payment',async()=>{
+ const old=global.fetch
+ try{
+  global.fetch=async(url,opts)=>{
+   assert.equal(opts.method||'GET','GET')
+   if(url==='https://render.example/ready')return Response.json({encoder:'libx264',jobs:0})
+   assert.equal(url,'https://api.stripe.com/v1/prices/price_demo')
+   return Response.json({id:'price_demo',active:true,recurring:{interval:'month'},type:'recurring',livemode:false})
+  }
+  const r=await (await post('v1/preflight',{},{RENDER_URL:'https://render.example/encode',RENDER_SECRET:'test',STRIPE_PRICE:'price_demo',STRIPE_SECRET:'test'})).json()
+  assert.match(r.encoder,/CPU/);assert.match(r.billing,/Test recurring/)
+ }finally{global.fetch=old}
+})

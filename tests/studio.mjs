@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','director','story'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -234,7 +234,7 @@ test('local Director reviews a combined draft before committing template, grade,
  const get=id=>controls[id]??={files:[],options:[],value:'',isConnected:true,add(o){this.options.push(o)},replaceChildren(){}}
  const app={init(){},location:{search:""},structuredClone,crypto,Option,document:{createElement(){return {}}},$:get,performance,window:{addEventListener(){}},p:{clips:[{m:0,n:24}]},media:[0,1].map(i=>({video:true,file:{},name:String(i),el:{duration:12}})),clip:m=>({m}),selected:()=>({m:0}),checkpoint(){},refresh(){},popup(){},t:0}
  vm.createContext(app)
- for(const file of ['motion','analysis','production','production-hub','director'])vm.runInContext(readFileSync('web/'+file+'.js','utf8'),app)
+ for(const file of ['motion','analysis','production','production-hub','templates','director'])vm.runInContext(readFileSync('web/'+file+'.js','utf8'),app)
  get('box').open=true;get('box').querySelectorAll=()=>[];get('box').close=()=>{}
  app.account=async()=>({});app.videoSamples=async()=>Array.from({length:36},(_,i)=>({time:i/3,score:i}))
  get('autoHighlights').onclick()
@@ -297,4 +297,19 @@ test('team idle sync applies remote edits and pauses on conflicts',async()=>{
  app.p.clips[0].title='mine';remote='theirs'
  await app.syncIdleCut(app.current)
  assert.equal(app.current.auto,false);assert.equal(app.p.clips[0].title,'mine')
+})
+test('Lottie timeline conversion preserves timed text and reports skipped layers',()=>{
+ const layer={ty:5,ip:10,op:40,ks:{p:{a:1,k:[{t:10,s:[0,100]},{t:40,s:[100,100]}]}},t:{d:{k:[{s:{t:'नमस्ते',s:20,fc:[1,0,0]}}]}}}
+ const input={w:100,h:200,fr:30,ip:10,op:40,layers:[layer,{ty:4}]}
+ const {layers,skipped}=env.decodeTemplate(input)
+ assert.equal(skipped,1);assert.equal(layers[0].text,'नमस्ते')
+ assert.equal(layers[0].end,24);assert.equal(layers[0].keys[12].X,50)
+ assert.equal(layers[0].color,'#ff0000')
+ assert.throws(()=>env.decodeTemplate({...input,fr:0}))
+})
+test('story samples unique groups spanning opening to closing for vision',()=>{
+ for(const n of [1,3,12,120]){
+  const picks=env.storyIndices(n)
+  assert.equal(new Set(picks).size,Math.min(12,n));assert.equal(picks[0],0);assert.equal(picks.at(-1),n-1)
+ }
 })

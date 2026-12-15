@@ -2,7 +2,7 @@
 const postJSON=async(path,data)=>(await api(path,data)).json()
 const exchangeCall=data=>postJSON('v1/exchange',data)
 function hub(){
- panel('Production tools','<div class=labGrid><button id=bridges>Local tools</button><button id=connections>Service status</button><button id=visionCut>Vision director</button><button id=refType>Reference titles</button><button id=ae>After Effects bridge</button><button id=pluginsTool>Custom rules</button><button id=storeTools>Community exchange</button><button id=roomTools>Live recipe room</button><button id=jobs>Encoding jobs</button><button id=planInfo>Credits & branding</button></div><p class=tip>Remote services use your private workspace. Media is sent only when you request analysis or encoding.</p>')
+ panel('Production tools','<div class=labGrid><button id=bridges>Local tools</button><button id=connections>Service status</button><button id=visionCut>Vision director</button><button id=refType>Reference titles</button><button id=ae>AE & Lottie templates</button><button id=pluginsTool>Custom rules</button><button id=storeTools>Community exchange</button><button id=roomTools>Live recipe room</button><button id=jobs>Encoding jobs</button><button id=planInfo>Credits & branding</button></div><p class=tip>Remote services use your private workspace. Media is sent only when you request analysis or encoding.</p>')
  $('bridges').onclick=bridgeTools;$('connections').onclick=serviceStatus
  $('visionCut').onclick=()=>visionPanel(false)
  $('refType').onclick=()=>visionPanel(true)
@@ -91,7 +91,7 @@ function roomPanel(){
 }
 async function jobPanel(){
  panel('Encoding jobs','<p>Refresh jobs submitted from this browser. Download completed MP4s promptly. Jobs can expire after 24 hours.</p><div id=jobList></div>')
- for(const job of JSON.parse(localStorage.studioJobs||'[]')){
+ for(const job of JSON.parse(studioStorage.studioJobs||'[]')){
   const b=document.createElement('button');b.id='job'+job;b.textContent='Check · '+job.slice(0,8);$('jobList').append(b)
   action(b.id,async()=>{
    const r=await api('render',{job})
@@ -178,20 +178,28 @@ function visionPanel(reference){
  action('useVision',()=>reference?switchFilm(p.clips,{layers:[...layers(),draft]}):switchFilm(draft))
 }
 function aePanel(){
- panel('After Effects bridge','<p>Open a licensed project in After Effects, select a composition and run the JSX exporter. Import matching footage into the vault first. JSON links text, image and normal-speed video layers by unique filename. Effects, plugins, masks and precomps must be rendered separately.</p><a href="/Atelier.jsx" download>Download JSX exporter</a><input type=file id=aeJson accept=".json"><button id=loadAE>Review</button><button disabled id=applyAE>Add layers</button>')
- let draft
- $('aeJson').onchange=()=>{$('applyAE').disabled=true}
+ panel('AE & Lottie templates','<p>Choose Lottie JSON directly, or use the Adobe exporter. Lottie imports simple 2D text and external images. Position and linear motion are approximate. Only the first text value is used. Shapes, parents, easing, masks and expressions are omitted.</p><p>Open a licensed project in After Effects, select a composition and run the JSX exporter. Import matching footage into the vault first. JSON links text, image and normal-speed video layers by unique filename. Effects, plugins, masks and precomps must be rendered separately.</p><a href="/Atelier.jsx" download>Download JSX exporter</a><input type=file id=aeJson accept=".json"><button id=loadAE>Review</button><button disabled id=applyAE>Add layers</button><div id=copyFields></div>')
+ let draft,rev=0
+ const fields=$('copyFields')
+ $('aeJson').onchange=()=>{rev++;fields.replaceChildren();$('applyAE').disabled=true}
  action('loadAE',async()=>{
-  const file=$('aeJson').files[0]
+  const file=$('aeJson').files[0],current=++rev
   if(!file||file.size>4000000)throw Error('Choose bridge JSON up to 4 MB.')
   $('applyAE').disabled=true
   const value=JSON.parse((await file.text()).replace(/^\uFEFF/,''))
-  if(value.format!=='atelier-ae-1'||!Array.isArray(value.layers)||!value.layers.length||value.layers.length>100)throw Error('Expected 1–100 exported layers.')
-  draft=value.layers.map(l=>{
+  if(current!==rev||!fields.isConnected)return
+  const decoded=decodeTemplate(value)
+  fields.replaceChildren()
+  draft=decoded.layers.map(l=>{
    if(!Number.isInteger(l.start)||!Number.isInteger(l.end)||l.start<0||l.start>=l.end||t+l.end>duration())throw Error('Move playhead earlier or extend the film.')
    return {...linkedLayer(l,media),start:t+l.start,end:t+l.end}
   })
-  report(draft.map(l=>l.text+' · '+l.keys.length+' keys').join('\n'));$('applyAE').disabled=false
+  for(const layer of draft)if(layer.kind==='text'){
+   const label=document.createElement('label'),input=document.createElement('input')
+   input.value=layer.text;input.maxLength=150;input.oninput=()=>{layer.text=input.value}
+   label.append('Replace title · '+(layer.start/24).toFixed(1)+'s',input);fields.append(label)
+  }
+  report(decoded.skipped+' skipped layers · '+draft.map(l=>l.text+' · '+l.keys.length+' keys').join('\n'));$('applyAE').disabled=false
  })
  $('applyAE').onclick=()=>switchFilm(p.clips,{layers:[...layers(),...draft]})
 }
@@ -245,7 +253,7 @@ function linkedLayer(row,vault){
 }
 
 async function serviceStatus(){
- panel('Service status','<p class=tip>Server configuration only. No live calls to providers or billing checks are made.</p><div id=serviceList></div><button id=serviceRefresh>Refresh</button>')
+ panel('Service status','<p class=tip>Refresh checks configuration. Test services reads storage and Stripe price settings and asks the encoder to process one blank frame. No checkout or media upload.</p><div id=serviceList></div><button id=serviceRefresh>Refresh</button><button id=probeServices>Test services</button>')
  const list=$('serviceList')
  async function check(){
   const a=await account()
@@ -260,6 +268,11 @@ async function serviceStatus(){
    list.append(row)
   }
  }
+ action('probeServices',async()=>{
+  report('Testing services…')
+  const result=await postJSON('v1/preflight',{})
+  if(list.isConnected)report(Object.entries(result).map(([k,v])=>k+' · '+v).join('\n'))
+ })
  action('serviceRefresh',check)
  await $('serviceRefresh').onclick()
 }

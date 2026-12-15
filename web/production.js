@@ -219,7 +219,7 @@ async function gpuExport(blob){
   const media=uid();label.textContent='Uploading…';await putFile('media/'+media,blob)
   if(confirm('Queue in background? Cancel selects synchronous encoding.')){
    const {job}=await postJSON('render',{media,background:true})
-   localStorage.studioJobs=JSON.stringify([job,...JSON.parse(localStorage.studioJobs||'[]')].slice(0,32))
+   studioStorage.studioJobs=JSON.stringify([job,...JSON.parse(studioStorage.studioJobs||'[]')].slice(0,32))
    label.textContent='Queued. Open Production tools → Encoding jobs.';return
   }
   label.textContent='Encoding…';let result=await api('render',{media})

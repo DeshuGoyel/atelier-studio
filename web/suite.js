@@ -141,15 +141,15 @@ function directorPanel(){
  action('useFilm',()=>switchFilm(draft.clips,draft.extra))
 }
 function keepRecord(key,value,limit=20){
- const entries=JSON.parse(localStorage.getItem(key)||'[]')
- localStorage.setItem(key,JSON.stringify([value,...entries].slice(0,limit)))
+ const entries=JSON.parse(studioStorage.getItem(key)||'[]')
+ studioStorage.setItem(key,JSON.stringify([value,...entries].slice(0,limit)))
 }
 function memoryPanel(){
  panel('Brand & edit library','<p class=tip>Save client settings and repeating shot recipes on this browser. Brand settings apply to unlocked text layers. Logos use the local media library. Type a client name to limit suggestions, or leave blank to combine all saved edits.</p><input id=clientName maxlength=60 placeholder="Client or style name"><input type=color id=brandColor value="#ffffff"><select id=brandFont><option>Arial</option><option>Georgia</option><option>monospace</option></select><select id=brandLogo><option value="">No logo</option></select><div class=line><button id=storeBrand>Save profile + Edit DNA</button><button id=learnStyle>Suggest from saved edits</button><button id=exportDNA>Download recipe</button></div><div id=libraryRows></div>')
  media.forEach((m,i)=>{if(i>=6&&!m.video&&!m.audio)$('brandLogo').add(new Option(m.name,i))})
  action('learnStyle',()=>{
   const name=$('clientName').value.trim()
-  const records=JSON.parse(localStorage.getItem('studioStyles')||'[]').filter(r=>!name||r.name===name)
+  const records=JSON.parse(studioStorage.getItem('studioStyles')||'[]').filter(r=>!name||r.name===name)
   runSequence([preferenceRecipe(records)])
  })
  action('exportDNA',()=>download(new Blob([JSON.stringify(editDNA(p.clips),null,2)],{type:'application/json'}),'atelier-recipe.json'))
@@ -158,7 +158,7 @@ function memoryPanel(){
   keepRecord('studioStyles',{name:$('clientName').value.trim()||p.title,color:$('brandColor').value,font:$('brandFont').value,logo:logo?media[+logo].name:null,steps:editDNA(p.clips)})
   memoryPanel()
  })
- for(const record of JSON.parse(localStorage.getItem('studioStyles')||'[]')){
+ for(const record of JSON.parse(studioStorage.getItem('studioStyles')||'[]')){
   const row=document.createElement('div'),edit=document.createElement('button')
   row.className='line';row.append(document.createTextNode(record.name),edit)
   edit.textContent='Review style';edit.onclick=()=>runSequence(record.steps)
@@ -182,7 +182,7 @@ function versionLinks(v){
 function versionsPanel(){
  panel('Local versions','<p class=tip>Keep up to 10 named timeline versions in this browser. Media stays in the vault. Use Cloud for a separate snapshot with media.</p><input maxlength=60 id=vname placeholder="Version name"><button id=storeV>Save version</button><div id=vrows></div>')
  action('storeV',()=>{keepRecord('studioVersions',{name:$('vname').value||p.title,date:new Date().toLocaleString(),film:p,links:versionLinks(p)},10);versionsPanel()})
- for(const v of JSON.parse(localStorage.getItem('studioVersions')||'[]')){
+ for(const v of JSON.parse(studioStorage.getItem('studioVersions')||'[]')){
   const row=document.createElement('button');row.className='line';row.textContent='Restore '+v.name+' · '+v.date
   row.onclick=()=>{
    if(JSON.stringify(versionLinks(v.film))!==JSON.stringify(v.links))return report('Media links have changed. Restore a cloud snapshot instead.')
@@ -332,10 +332,10 @@ function setIdentity(name){
 }
 function identityPanel(){
  panel('Workspace label','<p class=tip>Customize the header on this browser. Leave blank to restore ATELIER.</p><input maxlength=22 id=workspaceName><button class=accent id=renameStudio>Save</button>')
- $('workspaceName').value=localStorage.studioLabel||''
- action('renameStudio',()=>{localStorage.studioLabel=$('workspaceName').value;setIdentity(localStorage.studioLabel);$('box').close()})
+ $('workspaceName').value=studioStorage.studioLabel||''
+ action('renameStudio',()=>{studioStorage.studioLabel=$('workspaceName').value;setIdentity(studioStorage.studioLabel);$('box').close()})
 }
-if(typeof localStorage!=='undefined'&&localStorage.studioLabel)setIdentity(localStorage.studioLabel)
+if(typeof studioStorage!=='undefined'&&studioStorage.studioLabel)setIdentity(studioStorage.studioLabel)
 function preferenceRecipe(records){
  const steps=records.filter(r=>r.font).flatMap(r=>r.steps)
  if(!steps.length)throw Error('Save one or more client edits first.')

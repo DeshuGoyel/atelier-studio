@@ -1,7 +1,12 @@
 'use strict'
+function storyIndices(count){
+ const size=Math.min(count,12)
+ return Array.from({length:size},(_,i)=>Math.round(i*(count-1)/Math.max(1,size-1)))
+}
 function storyUnits(cues,frames){
  const units=[]
  for(const cue of cues){
+  if(!Number.isFinite(cue.start)||!Number.isFinite(cue.end)||typeof cue.text!=='string'||cue.end<=cue.start)throw Error('Invalid dialogue timings.')
   const start=Math.floor(cue.start*24),end=Math.ceil(cue.end*24)
   if(start<0||end>frames||end<=start||start<(units.at(-1)?.start??0))throw Error('Check subtitle order and source duration.')
   const last=units.at(-1)
@@ -48,8 +53,12 @@ function musicLevel(project,frame){
  return level*(1-.75*reduction)
 }
 $('storyBuilder').onclick=()=>{
- panel('Story cut · dialogue',`<p>Use the selected video and its original SRT. Choose complete subtitle groups in source order. Local ranking uses keywords, questions, numbers and opening or closing lines.</p>
- <input type=file id=storyFile accept=".srt"><textarea id=storyBrief maxlength=500 placeholder="Focus on price, location and a site visit"></textarea>
+ panel('Story cut · dialogue',`<p>Select a video and supply its SRT or enable transcription. Choose complete subtitle groups in source order. Local ranking uses keywords, questions, numbers and opening or closing lines.</p>
+ <input type=file id=storyFile accept=".srt">
+ <label><input type=checkbox disabled id=storyTranscribe> Missing SRT · transcribe source with Whisper</label>
+ <label><input type=checkbox disabled id=storyVision> OpenAI vision · include up to 12 frames and transcript instead of text ranking</label>
+ <label>Optional reference grade · local analysis<input type=file id=storyReference accept="video/*"></label>
+ <p id=storyAccess class=tip></p><textarea id=storyBrief maxlength=500 placeholder="Focus on price, location and a site visit"></textarea>
  <div class=line><select id=storyModel><option value=local>Local ranking</option></select><label>Maximum seconds <input id=storyTime type=number min=1 max=120 value=30></label></div>
  <label><input type=checkbox checked id=autoDuck> Lower music under dialogue captions</label>
  <p class=tip>Applying replaces the primary track and adds editable captions. Existing independent layers stay fixed.</p>
@@ -57,28 +66,65 @@ $('storyBuilder').onclick=()=>{
  const use=$('storyUse'),model=$('storyModel'),m=selected()?.m
  let version=0,next
  populateModels(model)
+ const transcribe=$('storyTranscribe'),vision=$('storyVision')
+ account().then(flags=>{
+  if(!use.isConnected)return
+  transcribe.disabled=!flags.whisper
+  vision.disabled=!flags.vision
+  $('storyAccess').textContent=flags.vision?'Remote analysis may use up to two paid requests.':'Local SRT mode is available. Configure OpenAI to unlock speech and vision.'
+ }).catch(()=>{})
+ vision.onchange=()=>{model.disabled=vision.checked}
  for(const field of $('box').querySelectorAll('input,textarea,select'))field.oninput=()=>{version++;use.disabled=true}
  action('storyRun',async()=>{
   use.disabled=true
   const id=++version,file=$('storyFile').files[0],budget=Number($('storyTime').value)*24,brief=$('storyBrief').value.trim()
-  if(!media[m]?.video||!file||file.size>1000000)throw Error('Select a video and an SRT under 1 MB.')
+  const source=media[m]?.file,requestVision=vision.checked,useSpeech=!file&&transcribe.checked,planner=model.value,ref=$('storyReference').files[0]
+  const active=()=>id===version&&use.isConnected&&$('box').open
+  if(!media[m]?.video||(!file&&!useSpeech)||file?.size>1000000)throw Error('Select a video and an SRT under 1 MB, or choose transcription.')
   if(!Number.isInteger(budget)||budget<24||budget>2880)throw Error('Use 1–120 seconds.')
-  const cues=parseSourceSrt(await file.text()),units=storyUnits(cues,Math.floor(media[m].el.duration*24))
-  if(id!==version||!use.isConnected)return
+  if(useSpeech&&(!source||source.size>24000000||!['video/mp4','video/webm'].includes(source.type)))throw Error('Whisper needs a source MP4 or WebM up to 24 MB.')
+  const actions=[]
+  if(useSpeech)actions.push('Full video including unused footage to OpenAI for transcription')
+  if(requestVision)actions.push('Up to 12 source images, timed transcript and brief to OpenAI')
+  else if(planner!=='local')actions.push('Timed transcript and brief to '+model.selectedOptions[0].textContent)
+  if(actions.length&&!confirm('Up to '+actions.length+' paid requests. Continue?\n'+actions.join('\n')))return
+  const started=performance.now()
+  let cues,reference
+  if(ref){
+   report('Analysing reference locally…')
+   reference=profile(await videoSamples(ref,96,30))
+   if(!active())return
+  }
+  if(useSpeech){
+   report('Transcribing…')
+   const r=await fetch('/api/transcribe',{method:'POST',headers:{'x-studio':'1'},body:source})
+   const data=await r.json()
+   if(!r.ok)throw Error(data.error)
+   cues=data.segments
+  }else cues=parseSourceSrt(await file.text())
+  if(!active())return
+  const units=storyUnits(cues,Math.floor(media[m].el.duration*24))
   let picks
-  if(model.value==='local')picks=localStory(units,brief,budget)
+  if(planner==='local'&&!requestVision)picks=localStory(units,brief,budget)
   else{
-   const data={planner:model.value,budget,brief,units:units.map(({n,text})=>({n,text}))}
+   const data={planner:requestVision?'vision':planner,budget,brief,units:units.map(({n,text})=>({n,text}))}
    if(new Blob([JSON.stringify(data)]).size>49000)throw Error('Shorten the transcript or use local ranking.')
-   if(!confirm('Send the subtitle text, durations and brief to the selected model? Charges may apply.'))return
+   if(requestVision){
+    report('Selecting visual samples…')
+    data.indices=storyIndices(units.length)
+    data.pictures=await snapshotFrames(source,()=>data.indices.map(i=>(units[i].offset+units[i].n/2)/24))
+    if(!active())return
+   }
+   report('Planning story…')
    picks=(await postJSON('story',data)).picks
   }
-  if(id!==version||!use.isConnected)return
-  const clips=storyDraft(units,picks,budget,m),n=clips.reduce((s,c)=>s+c.n,0)
+  if(!active())return
+  const draft=storyDraft(units,picks,budget,m)
+  const clips=finishReel(draft,draft.map(()=>interpret(brief)),reference,'None'),n=clips.reduce((s,c)=>s+c.n,0)
   if(layers().some(l=>l.lock&&l.end>n))throw Error('A locked layer extends beyond the story.')
   const captions=mapCaptions(cues,clips,m).map(row=>({...row,speech:true,id:uid(),kind:'text',m:null,keys:[{...base,Y:82,frame:0}],font:'Arial',color:'#ffffff',ease:'Smooth'}))
   next={clips,layers:[...layers(),...captions],duck:$('autoDuck').checked}
-  report((n/24).toFixed(2)+' seconds · '+captions.length+' captions\n'+picks.map(({index,beat})=>beat+' · '+units[index].text).join('\n'))
+  report('Draft ready in '+((performance.now()-started)/1000).toFixed(1)+'s · '+(n/24).toFixed(2)+' seconds · '+captions.length+' captions\n'+picks.map(({index,beat})=>beat+' · '+units[index].text).join('\n'))
   use.disabled=false
  })
  use.onclick=()=>{checkpoint();Object.assign(p,next);t=0;$('box').close();refresh(0)}

@@ -36,7 +36,7 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
  <details><summary>Cutaways, captions & template</summary>
  <label>Silent B-roll from vault · one per alternate shot<select multiple size=3 id=reelRoll></select></label>
  <label><input id=reelSubs type=checkbox> Add caption layers from protected SRT</label>
- <label>AE bridge JSON · insert at opening <input type=file id=reelAE accept=".json"></label>
+ <label>AE bridge or Lottie JSON · insert at opening <input type=file id=reelAE accept=".json"></label>
  <p class=tip>Import linked template assets first. Generate one silent cutaway from your brief. Keep this window open or resume in AI B-roll.</p></details>
  <div class=line><select id=reelProvider aria-label="B-roll model"><option value=kling>Kling 3.0</option><option value=seedance>Seedance 2.0</option><option value=runway>Runway Gen-4.5</option><option value=luma>Luma Ray 2 · Replicate</option><option value=veo>Veo 3.1 Fast · 8s</option></select><button disabled id=reelGenerate>Generate B-roll</button><button disabled id=reelFetch>Check & add</button></div>
  <p id=reelJob></p><a id=reelLink hidden target=_blank rel="noopener noreferrer">Download result ↗</a>
@@ -63,8 +63,8 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
   const r=await postJSON('higgsfield',{op:'submit',model:$('reelProvider').value,ratio:cv.width>cv.height?'16:9':'9:16',sound:false,prompt})
   job=r.job
   try{
-   const key='atelier:hf:recent',ids=JSON.parse(localStorage.getItem(key)||'[]')
-   localStorage.setItem(key,JSON.stringify([job,...ids].slice(0,30)))
+   const key='atelier:hf:recent',ids=JSON.parse(studioStorage.getItem(key)||'[]')
+   studioStorage.setItem(key,JSON.stringify([job,...ids].slice(0,30)))
   }catch{}
   status.textContent='Submitted · '+job
   fetchJob.disabled=false
@@ -117,8 +117,9 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
   if(ae){
    if(ae.size>4000000)throw Error('Use a bridge file up to 4 MB.')
    const data=JSON.parse((await ae.text()).replace(/^\uFEFF/,''))
-   if(data.format!=='atelier-ae-1'||!Array.isArray(data.layers)||!data.layers.length||data.layers.length>100)throw Error('Use an ATELIER AE bridge export.')
-   template=data.layers.map(l=>{
+   const decoded=decodeTemplate(data)
+   if(decoded.skipped)throw Error('Contains unsupported layers. Review with AE & Lottie templates first.')
+   template=decoded.layers.map(l=>{
     if(!Number.isInteger(l.start)||!Number.isInteger(l.end)||l.start<0||l.start>=l.end||l.end>target)throw Error('Template does not fit the requested duration.')
     return {...linkedLayer(l,media),start:l.start,end:l.end}
    })

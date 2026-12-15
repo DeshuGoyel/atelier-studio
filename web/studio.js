@@ -1,4 +1,15 @@
 'use strict'
+const vaultScope=document.documentElement.dataset.vault||''
+const vaultName=vaultScope?'atelier-'+vaultScope:'atelier'
+const studioStorage=(()=>{
+ try{
+  const backing=window.localStorage
+  if(!vaultScope)return backing
+  const prefix=vaultName+':'
+  const methods={getItem:key=>backing.getItem(prefix+key),setItem:(key,value)=>backing.setItem(prefix+key,value)}
+  return new Proxy(methods,{get:(o,k)=>Object.hasOwn(o,k)?o[k]:o.getItem(k),set:(o,k,v)=>{o.setItem(k,v);return true}})
+ }catch{return undefined}
+})()
 const $=id=>document.getElementById(id),cv=$('view'),ctx=cv.getContext('2d'),icons={
 folder:'M2 5h8l2 3h10v12H2z M2 11h20',monitor:'M2 4h20v14H2z M8 21h8 M12 18v3',adjust:'M3 6h5m4 0h9M3 18h10m4 0h4 M8 3h4v6H8z M13 15h4v6h-4z',full:'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6',back:'M5 5v14M19 5 8 12l11 7z',next:'M19 5v14M5 5l11 7-11 7z',play:'M7 4v16l13-8z',pause:'M8 5v14M16 5v14',undo:'M9 5 3 11l6 6M3 11h11q7 0 7 8',redo:'M15 5l6 6-6 6M21 11H10q-7 0-7 8',remove:'M3 6h18M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7',cut:'M4 4a3 3 0 1 0 .1 0 M4 15a3 3 0 1 0 .1 0 M7 8l14 12M7 16 21 4',type:'M4 7V4h16v3M12 4v16m-4 0h8',layers:'M2 8l10-5 10 5-10 5zM2 13l10 5 10-5M2 17l10 5 10-5',audio:'M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4',film:'M2 4h20v16H2z M7 4v16M17 4v16M2 9h5m10 0h5M2 15h5m10 0h5',out:'M12 15V2m-5 5 5-5 5 5M4 14v7h16v-7'}
 const icon=k=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="'+icons[k]+'"/></svg>'
@@ -11,7 +22,7 @@ const demo=()=>({version:1,title:'Northern Passage',ratio:'16:9',music:-1,gain:6
 let p,t=36,index=0,playing=false,start,flow=false,db,audio,bus,rec,timer,active,loading=true
 const selected=()=>p.clips[index],begin=i=>p.clips.slice(0,i).reduce((a,c)=>a+c.n,0),duration=()=>begin(p.clips.length),fmt=f=>[Math.floor(f/86400),Math.floor(f/1440)%60,Math.floor(f/24)%60,f%24].map(v=>String(v).padStart(2,'0')).join(':')
 function notice(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,4000)}
-function save(){try{p.version=2;localStorage.atelier=JSON.stringify(p);$('saved').textContent=db?'Saved locally':'Session media'}catch{$('saved').textContent='Unsaved'}}
+function save(){try{p.version=2;studioStorage.atelier=JSON.stringify(p);$('saved').textContent=db?'Saved locally':'Session media'}catch{$('saved').textContent='Unsaved'}}
 function checkpoint(){stop();historyList.push(JSON.stringify(p));if(historyList.length>80)historyList.shift();future.length=0;buttons()}
 function restore(a,b){if(!a.length)return;stop();b.push(JSON.stringify(p));p=JSON.parse(a.pop());refresh(Math.min(index,p.clips.length-1))}
 function buttons(){$('undo').disabled=!historyList.length;$('redo').disabled=!future.length;$('left').disabled=!index;$('right').disabled=index===p.clips.length-1;$('remove').disabled=p.clips.length===1;for(let k of ['cut','copy','remove','left','right'])if(focused())$(k).disabled=true;else if(['cut','copy'].includes(k))$(k).disabled=false}
@@ -193,10 +204,10 @@ document.body.inert=true
 let img=new Image();img.src='film.webp';await img.decode()
 ;['Highlands','River delta','Explorer','Atlantic','Golden falls','Blue hour'].forEach((name,i)=>{let el=document.createElement('canvas');el.width=760;el.height=328;el.getContext('2d').drawImage(img,i%2*768+4,Math.floor(i/2)*341+6,760,328,0,0,760,328);register({name,el})})
 p=demo()
-try{db=await new Promise((yes,no)=>{let r=indexedDB.open('atelier',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>yes(r.result);r.onerror=no})
+try{db=await new Promise((yes,no)=>{let r=indexedDB.open(vaultName,1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>yes(r.result);r.onerror=no})
 let files=await new Promise((yes,no)=>{let r=db.transaction('files').objectStore('files').getAll();r.onsuccess=()=>yes(r.result);r.onerror=no})
 for(let file of files)await load(file)
-if(localStorage.atelier){let prev=JSON.parse(localStorage.atelier);if(prev.clips.every(c=>media[c.m])&&prev.music<media.length&&(prev.layers||[]).every(l=>l.kind==='text'||l.kind==='adjust'||media[l.m])){if(prev.version===1&&!localStorage.atelierBackup)localStorage.atelierBackup=localStorage.atelier;p=prev}else{localStorage.atelierBackup=localStorage.atelier;notice('Missing media. Project JSON backed up locally.')}}}
+if(studioStorage.atelier){let prev=JSON.parse(studioStorage.atelier);if(prev.clips.every(c=>media[c.m])&&prev.music<media.length&&(prev.layers||[]).every(l=>l.kind==='text'||l.kind==='adjust'||media[l.m])){if(prev.version===1&&!studioStorage.atelierBackup)studioStorage.atelierBackup=studioStorage.atelier;p=prev}else{studioStorage.atelierBackup=studioStorage.atelier;notice('Missing media. Project JSON backed up locally.')}}}
 catch{db=null;notice('Local media unavailable. Session only.')}
 $('project').value=p.title;$('ratio').value=p.ratio;refresh(0);seek(Math.min(36,selected().n-1));document.body.inert=false;loading=false
 }

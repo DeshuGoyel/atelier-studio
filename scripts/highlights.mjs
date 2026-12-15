@@ -79,9 +79,16 @@ for(const [i,r] of rows.entries()){
  labels.push('[v'+i+']'+(audio?'[a'+i+']':''))
 }
 filters.push(labels.join('')+'concat=n='+rows.length+':v=1:a='+Number(audio)+'[v]'+(audio?'[a]':''))
-execFileSync('ffmpeg',['-n','-v','error','-i',resolve(input),'-filter_complex',filters.join(';'),'-map','[v]',...audio?['-map','[a]']:[],'-r','24','-c:v','libx264','-preset','veryfast','-crf','18','-c:a','aac',resolve(out)])
-const result=probe(out)
+const uhd=process.argv.includes('--4k')
 const stream=streams.find(s=>s.codec_type==='video')
+const rotation=stream.side_data_list?.find(x=>x.rotation)?.rotation||0
+const portrait=(stream.width<stream.height)!==(Math.abs(rotation)%180===90)
+const [width,height]=portrait?[2160,3840]:[3840,2160]
+if(uhd)filters.push('[v]scale='+width+':'+height+':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad='+width+':'+height+':(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[uhd]')
+execFileSync('ffmpeg',['-n','-v','error','-i',resolve(input),'-filter_complex_threads','3','-filter_complex',filters.join(';'),'-map',uhd?'[uhd]':'[v]',...audio?['-map','[a]']:[],'-r','24','-c:v','libx264','-preset','veryfast','-crf','18','-threads','6','-c:a','aac','-b:a','192k','-movflags','+faststart',resolve(out)])
+const result=probe(out)
+const encoded=result.find(s=>s.codec_type==='video')
+if(uhd&&(encoded.width!==width||encoded.height!==height||Number(encoded.nb_frames)!==Number(seconds)*24))throw Error('UHD dimensions or frame count mismatch')
 const track=rows.map(({start,offset,n})=>({src:basename(input),stream:0,start,offset,dur:n}))
 const edits={version:'3',timebase:'24/1',resolution:[stream.width,stream.height],v:[track],a:[audio?track:[]]}
 writeFileSync(out+'.cuts.json',JSON.stringify(edits,null,2),{flag:'wx'})
@@ -91,6 +98,6 @@ if(blend){
 }
 const elapsed=(performance.now()-started)/1000
 if(Math.abs(Number(result.find(s=>s.codec_type==='video').duration)-Number(seconds))>.09||audio&&!result.some(s=>s.codec_type==='audio'))throw Error('Output verification failed')
-const report={brief,reference:reference?basename(reference):undefined,match,pace,blend,duration,seconds:Number(seconds),elapsed,shots:rows.length,audio,edges,rows}
+const report={outputResolution:[encoded.width,encoded.height],sourceResolution:[stream.width,stream.height],brief,reference:reference?basename(reference):undefined,match,pace,blend,duration,seconds:Number(seconds),elapsed,shots:rows.length,audio,edges,rows}
 writeFileSync(out+'.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)
