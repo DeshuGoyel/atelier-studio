@@ -244,3 +244,9 @@ Director v2 offers clean, warm, energetic and dramatic treatments. Optional SRT 
 Director v3 compares Balanced, Punchy and Slow build using the selected pace or reference median. Identical source trims share one result. Scores are relative points for sampled detail, pace, adjacent similarity, exposure and subtitle coverage. Expand a result to inspect its source times. Choose a named cut and run again to override the recommendation. The report describes initial trims before manual slider edits.
 
 Optional vision sends the selected cut only after confirmation. Its scene descriptions and suggested visual tone inform review and sound cues. Review any suggested cutaways under Generate B-roll after applying. Generation is a separate confirmed action. Local mode uses the selected mood and does not recognize objects.
+
+### Director v4
+
+Automatic review tries up to three trim passes and keeps only score improvements that do not raise exposure or partial-cue warnings. Optional sync moves eligible boundaries up to five frames toward detected audio attacks. It uses the first play of matched or existing music, skips subtitle-protected cuts and preserves total length. Opening titles are editable five-keyframe layers. Opt in to remember the last twelve applied settings locally. Use frequent settings recalls the most common mood, pace, arc and cut choice. Clear history removes them. Generate B-roll preselects the first uncovered visual suggestion. Review the target before importing.
+
+Run `node scripts/montage.mjs output.mp4 15 input.mp4 --director` for an offline 15-second benchmark. The CLI samples frames, compares variants, renders the winning trims, normalizes audio and checks the encoded output. Its report includes measured peaks, loudness, black intervals of 0.4 seconds or longer and freezes of at least 1.5 seconds. Inspect flagged intervals visually. Browser layers, AI requests, music selection and network transfer are outside this benchmark.

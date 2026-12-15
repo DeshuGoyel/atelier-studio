@@ -456,3 +456,26 @@ test('v3 scene tone selects a different sound envelope',()=>{
  assert.equal(a.cue,'swell');assert.equal(b.cue,'rise')
  assert.notEqual(env.cinemaCue(a,16000)[1500],env.cinemaCue(b,16000)[1500])
 })
+test('v4 repairs improve local score and stop at convergence',()=>{
+ const items=[{m:1,frames:96,samples:[{time:.5,light:8,score:5,lum:[0]},{time:2.5,light:120,score:40,lum:[100]}]}]
+ const out=env.improveCut({name:'test',rows:[{m:1,n:24,offset:0}],refined:{changes:0}},items,24,[],'')
+ assert.ok(out.score>out.initialScore);assert.equal(out.passes,1)
+})
+test('v4 onset alignment preserves media bounds and total',()=>{
+ const pcm=new Float32Array(32000);pcm.fill(.5,18000,18600)
+ const beats=env.onsetFrames(pcm,48)
+ assert.equal(beats[0],27)
+ const rows=[{m:0,start:0,n:24,offset:0},{m:1,start:24,n:24,offset:0}]
+ assert.equal(env.alignOnsets(rows,[{m:0,frames:24},{m:1,frames:24}],beats),0)
+ assert.equal(env.alignOnsets(rows,[{m:0,frames:32},{m:1,frames:24}],beats),1)
+ assert.equal(rows[1].start,27);assert.equal(rows[1].n+rows[1].offset,24);assert.equal(rows[0].n+rows[1].n,48)
+})
+test('v4 motion title remains editable on a one second timeline',()=>{
+ const [l]=env.directorTitle('Opening',24)
+ assert.equal(l.kind,'text');assert.equal(l.keys.at(-1).frame,23)
+ assert.ok(l.keys.every((k,i)=>!i||k.frame>l.keys[i-1].frame))
+})
+test('v4 preference tie favours most recent selection',()=>{
+ const history=['warm','energy','warm','energy'].map(directorMood=>({directorMood}))
+ assert.equal(env.favoriteSettings(history).directorMood,'energy')
+})

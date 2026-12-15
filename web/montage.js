@@ -55,11 +55,12 @@ if(typeof document!=='undefined'){
 function assemblyPanel(direct){
  let extra={}
 
- panel(direct?'AI Director · v3':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
+ panel(direct?'AI Director · v4':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
  <div id=assemblyList></div>
  <div class=line><label>Seconds <input id=assemblyTime type=number min=1 max=120 value=15></label><select id=assemblyPace aria-label="Shot length"><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select>
  <select id=assemblyOrder aria-label="Order"><option value=mix>Alternate sources</option><option value=group>Group by source</option></select></div>
  ${direct?'<label>First cut <select id=cutPick><option>Recommended</option><option>Balanced</option><option>Punchy</option><option>Slow build</option></select></label><p class=tip>Local ranking considers detail, pacing, repetition and subtitle boundaries. Only the chosen cut goes to your selected model.</p><label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
+ ${direct?'<label>Opening motion title <input id=motionIntro maxlength=70 placeholder="Optional title"></label><label><input type=checkbox id=onsetSync> Align cuts to strong attacks in matched or project music · subtitles take priority</label><label><input type=checkbox id=learnDirector> Remember applied settings on this device</label><button id=useTaste>Use frequent settings</button><button id=forgetTaste>Clear history</button>':''}
  <input id=assemblyBrief placeholder="Warm, cinematic, no bars" maxlength=500>
  <label>Reference pace & colour · optional <input type=file id=assemblyRef accept="video/*"></label>
  <select id=assemblyModel aria-label="Styling"><option value=local>Local styling</option><option value=smart>Auto · vision if available</option></select>
@@ -69,6 +70,17 @@ function assemblyPanel(direct){
  <div id=assemblyReview></div>`)
  const box=$('box'),list=$('assemblyList'),apply=$('assemblyApply'),review=$('assemblyReview'),stop=$('assemblyStop'),model=$('assemblyModel')
  let rev=0,draft,vision=false
+ let history=[]
+ if(direct){
+  try{const saved=JSON.parse(studioStorage.directorTaste||'[]');if(Array.isArray(saved))history=saved.filter(x=>x&&typeof x==='object').slice(-12)}catch{}
+  $('useTaste').disabled=!history.length
+  $('useTaste').onclick=()=>{
+   clear()
+   for(const [key,value] of Object.entries(favoriteSettings(history)))if([...$(key).options].some(o=>o.value===value))$(key).value=value
+   report('Applied frequent settings from '+history.length+' cuts.')
+  }
+  $('forgetTaste').onclick=()=>{studioStorage.directorTaste='[]';history=[];$('useTaste').disabled=true;report('History cleared.')}
+ }
  let player=null
  const pause=()=>{if(player){player.pause();player.removeAttribute('src');player.load();player=null}}
  box.addEventListener('close',pause,{once:true})
@@ -152,6 +164,23 @@ function assemblyPanel(direct){
     }
    }
    if(!live())return
+   let syncNote=''
+   if(direct&&$('onsetSync').checked){
+    const music=media[track?.m??p.music]
+    syncNote=cues.length?'SRT protected · sync skipped':'No usable music attacks'
+    if(!cues.length&&music?.audio&&music.file?.size<=40000000&&music.el.duration<=600){
+     let peaks=track?.peaks
+     if(!peaks)try{
+      const buffer=await new OfflineAudioContext(1,1,16000).decodeAudioData(await music.file.arrayBuffer())
+      peaks=onsetFrames(buffer.getChannelData(0),total)
+     }catch{}
+     if(!live())return
+     if(peaks?.length){
+      for(const option of options)option.synced=alignOnsets(option.rows,items,peaks)
+      syncNote='Music attacks detected · '+peaks.length
+     }
+    }
+   }
    if(direct)rankCuts(options,items,targetPace,cues,brief)
    const chosen=direct&&options.find(x=>x.names.includes($('cutPick').value))||options[0]
    const {rows,refined}=chosen
@@ -179,11 +208,12 @@ function assemblyPanel(direct){
      review.append(details)
     }
     const overlays=directorOverlays(draft,assets,layers())
-    extra={layers:[...overlays,...layers()],foley:sound,duck:sound,cueMode:'cinema'}
+    extra={layers:[...overlays,...layers(),...directorTitle($('motionIntro').value,total)],foley:sound,duck:sound,cueMode:'cinema'}
     if(track)Object.assign(extra,{music:track.m,gain:18})
     const note=document.createElement('p')
     note.textContent=analyzed+' audio sources analyzed · '+overlays.length+' of '+assets.length+' B-roll clips placed · '+(sound?'Cinema sound on':'Sound cues off')+' · Check dialogue and story roles before export.'
     note.textContent+=' '+refined.changes+' trims refined · '+(track?'Music · '+track.name:'Music unchanged')+(cues.length?' · Subtitle boundaries take priority over audio analysis.':'')
+    note.textContent+=' · '+(chosen.passes||0)+' correction passes'+(syncNote?' · '+syncNote+' · '+(chosen.synced||0)+' cuts moved':'')
     review.append(note)
    }
    report(items.length+' sources · '+rows.length+' shots · '+total/24+'s · '+route+' · '+((performance.now()-began)/1000).toFixed(1)+'s elapsed')
@@ -228,7 +258,11 @@ function assemblyPanel(direct){
    apply.disabled=false
   }catch(e){if(live())throw e}finally{stop.disabled=true}
  })
- apply.onclick=()=>{if(draft){pause();switchFilm(draft,extra)}}
+ apply.onclick=()=>{if(draft){pause()
+  const remember=direct&&$('learnDirector').checked
+  const settings=remember&&Object.fromEntries(['directorMood','assemblyPace','arcMode','cutPick'].map(k=>[k,$(k).value]))
+  switchFilm(draft,extra)
+  if(remember)try{studioStorage.directorTaste=JSON.stringify([...history,settings].slice(-12))}catch{notice('Cut applied. Settings could not be saved.')}}}
 }
 
 function trimLimits(draft,index,frames){
@@ -356,7 +390,7 @@ async function directorMusic(mood,seconds,progress){
   try{
    const buffer=await new OfflineAudioContext(1,1,16000).decodeAudioData(await item.file.arrayBuffer())
    const score=trackFit(buffer.getChannelData(0),mood,seconds)
-   if(Number.isFinite(score)&&(!best||score>best.score))best={score,m,name:item.name}
+   if(Number.isFinite(score)&&(!best||score>best.score))best={score,m,name:item.name,peaks:onsetFrames(buffer.getChannelData(0),seconds*24)}
   }catch{continue}
  }
  return best
@@ -366,8 +400,8 @@ function cutOptions(items,total,pace,mix,cues,brief,repair){
  const options=[]
  for(const [name,factor] of [['Balanced',1],['Punchy',.6],['Slow build',1.6]]){
   const rows=directedRows(items,total,Math.max(12,Math.round(pace*factor)),mix)
-  const refined=reviewTrims(rows,items,cues,brief,repair)
-  options.push({name,rows,refined})
+  const option={name,rows,refined:{changes:0}}
+  options.push(repair?improveCut(option,items,pace,cues,brief):option)
  }
  return options
 }
@@ -402,4 +436,68 @@ function sceneDirection(clip,mood){
  if(!tone)return clip
  const cue={gentle:'swell',driving:'hit',tense:'rise',neutral:'natural'}[tone]
  return {...clip,tone,cue}
+}
+
+function improveCut(option,items,pace,cues,brief){
+ rankCuts([option],items,pace,cues,brief)
+ option.initialScore=option.score
+ option.passes=0
+ for(let round=0;round<3;round++){
+  const rows=option.rows.map(c=>({...c}))
+  const result=reviewTrims(rows,items,cues,brief,true)
+  if(!result.changes)break
+  const next=rankCuts([{name:option.name,rows}],items,pace,cues,brief)[0]
+  if(next.score<=option.score||next.audit.partial>option.audit.partial||next.audit.dark>option.audit.dark)break
+  Object.assign(option,next)
+  option.refined.changes+=result.changes
+  option.passes++
+ }
+ return option
+}
+
+function onsetFrames(pcm,total){
+ const levels=[],peaks=[]
+ for(let f=0;f<total;f++){
+  const a=Math.floor(f*16000/24),b=Math.min(pcm.length,Math.floor((f+1)*16000/24))
+  if(b<=a)break
+  let power=0
+  for(let i=a;i<b;i++)power+=pcm[i]**2
+  levels.push(Math.sqrt(power/(b-a)))
+ }
+ for(let f=3;f<levels.length;f++){
+  const prior=(levels[f-1]+levels[f-2]+levels[f-3])/3
+  if(levels[f]>.025+prior*1.55&&f-(peaks.at(-1)??-10)>=5)peaks.push(f)
+ }
+ return peaks
+}
+function alignOnsets(rows,items,beats){
+ let moved=0
+ for(let i=1;i<rows.length;i++){
+  const left=rows[i-1],right=rows[i],edge=right.start
+  const delta=beats.map(f=>f-edge).filter(d=>Math.abs(d)<=5).sort((a,b)=>Math.abs(a)-Math.abs(b))[0]
+  if(!delta||left.n+delta<12||right.n-delta<12||right.offset+delta<0)continue
+  if(left.offset+left.n+delta>items.find(x=>x.m===left.m).frames)continue
+  if(left.m!==right.m){
+   if(delta>trimLimits(rows,i-1,items.find(x=>x.m===left.m).frames).hi-left.offset)continue
+   if(right.offset+delta<trimLimits(rows,i,items.find(x=>x.m===right.m).frames).lo)continue
+  }
+  left.n+=delta;right.n-=delta;right.start+=delta;right.offset+=delta;moved++
+ }
+ return moved
+}
+function directorTitle(text,total){
+ if(!text.trim())return []
+ const end=Math.min(total,72),fade=Math.min(10,Math.floor(end/4))
+ const key={...base,Y:68,Size:100}
+ return [{kind:'text',text:text.trim(),id:uid(),start:0,end,m:null,font:'Arial',color:'#ffffff',ease:'Smooth',
+  keys:[{...key,frame:0,Y:75,Size:86,Opacity:0},{...key,frame:fade,Size:104},{...key,frame:fade+3},{...key,frame:end-fade-1},{...key,frame:end-1,Y:64,Opacity:0}]}]
+}
+function favoriteSettings(history){
+ const settings={}
+ for(const key of ['directorMood','assemblyPace','arcMode','cutPick']){
+  const counts=new Map()
+  for(const entry of history.slice(-12).reverse())counts.set(entry[key],(counts.get(entry[key])||0)+1)
+  if(counts.size)settings[key]=[...counts].sort((a,b)=>b[1]-a[1])[0][0]
+ }
+ return settings
 }

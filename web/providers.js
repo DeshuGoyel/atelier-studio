@@ -46,6 +46,8 @@ $('videoQuick').onclick=async()=>{
   choice.onchange=()=>selectShot(choice.value)
   placement.onchange=()=>{choice.value=placement.value}
   prompt.before(choice)
+  const suggested=slots.find(s=>s.prompt)
+  if(suggested)selectShot('shot'+suggested.i)
  }
  const jobs=$('genJobs'),link=$('genLink'),start=$('genStart')
  $('genRatio').value=cv.width>cv.height?'16:9':'9:16'
