@@ -23,7 +23,7 @@ function mattePanel(layer){
  if(!texture)return notice('Wait for the media to load.')
  panel(foreground?'Foreground mask':'Polygon mask','<p>'+(foreground?'Outline the foreground to hide the lettering behind it.':'Drag points on the source.')+' Save at several playhead positions to animate. Existing masks keep the same number of points.</p><canvas id=shapeView width=640 style="width:100%;max-height:48vh;touch-action:none"></canvas><div class=line><button id=shapeMore>Insert point</button><button class=accent id=shapeSave>Save mask key</button><button id=shapeDelete>Remove this key</button></div>')
  const view=$('shapeView'),g=view.getContext('2d'),keys=layer.matte||[]
- const points=structuredClone(matteAt(keys,frame)||[[.15,.15],[.85,.15],[.85,.85],[.15,.85]])
+ let points=structuredClone(matteAt(keys,frame)||[[.15,.15],[.85,.15],[.85,.85],[.15,.85]])
  view.height=Math.max(100,Math.min(1100,Math.round(foreground?640*cv.height/cv.width:640*m.h/m.w)))
  if(foreground)view.style.width='min(100%, '+Math.round(48*cv.width/cv.height)+'vh)'
  const {width:w,height:h}=view
@@ -35,6 +35,32 @@ function mattePanel(layer){
   points.forEach(([x,y],i)=>{g.beginPath();g.arc(x*w,y*h,8,0,Math.PI*2);g.fillStyle=i===selected?'#ff684c':'white';g.fill()})
   report('Frame '+frame+' · '+points.length+' points · '+keys.length+' saved keys')
   $('shapeMore').disabled=!!keys.length||points.length>=32
+ }
+ if(foreground&&!keys.length){
+  const tools=document.createElement('div')
+  tools.className='line'
+  tools.innerHTML='<button id=localShape>Find outline locally</button><input id=shapeSubject maxlength=100 placeholder="Subject, e.g. red car"><button id=visionShape>AI outline + depth</button>'
+  view.before(tools)
+  const still=document.createElement('canvas')
+  still.width=Math.round(w*480/Math.max(w,h));still.height=Math.round(h*480/Math.max(w,h))
+  still.getContext('2d').drawImage(cv,0,0,still.width,still.height)
+  action('localShape',async()=>{
+   const tiny=document.createElement('canvas')
+   tiny.width=Math.round(still.width/3);tiny.height=Math.round(still.height/3)
+   const ctx=tiny.getContext('2d')
+   ctx.drawImage(still,0,0,tiny.width,tiny.height)
+   points=localContour(ctx.getImageData(0,0,tiny.width,tiny.height).data,tiny.width,tiny.height)
+   selected=0;draw();report('Local outline · drag to refine, then save.')
+  })
+  action('visionShape',async()=>{
+   const prompt=$('shapeSubject').value.trim()||'main foreground subject'
+   if(!(await account()).vision)throw Error('Vision unavailable. Try the local outline.')
+   if(!view.isConnected||!confirm('Send one preview frame including visible overlays and the subject description to OpenAI? This may use paid credits.'))return
+   const result=await (await api('vision',{outline:true,prompt,pictures:[still.toDataURL('image/jpeg',.76)]})).json()
+   if(!view.isConnected)return
+   points=result.points;selected=0;draw()
+   report('Estimated subject depth · '+result.depth+' · review the outline before saving.')
+  })
  }
  function xy(e){const r=view.getBoundingClientRect();return [clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)]}
  view.onpointerdown=e=>{
@@ -194,4 +220,36 @@ async function followForeground(layer){
   notice(frame===last?'Mask tracked · '+generated.length+' keys':'Tracking stopped at timeline frame '+(layer.start+frame)+'. Review the mask.')
  }catch{notice('Tracking failed. Check the video source.')}
  finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url)}
+}
+
+
+// Estimate a silhouette against a simple background using the border colour.
+function localContour(data,w,h){
+ const border=[]
+ for(let i=0;i<w*h;i++)if(i<w||i>=w*(h-1)||i%w===0||i%w===w-1)border.push(i)
+ const bg=[0,1,2].map(c=>border.map(i=>data[i*4+c]).sort((a,b)=>a-b)[border.length>>1])
+ const distance=i=>Math.hypot(...bg.map((v,c)=>v-data[4*i+c]))
+ const threshold=Math.max(36,border.map(distance).sort((a,b)=>a-b)[Math.floor(border.length*.8)]+12)
+ const flags=Uint8Array.from({length:w*h},(_,i)=>Number(distance(i)>threshold))
+ let best=[]
+ for(let i=0;i<flags.length;i++){
+  if(!flags[i])continue
+  const group=[i];flags[i]=0
+  for(let k=0;k<group.length;k++){
+   const n=group[k]
+   for(const j of [n-w,n+w,n%w?n-1:-1,n%w<w-1?n+1:-1])if(flags[j]){flags[j]=0;group.push(j)}
+  }
+  if(group.length>best.length)best=group
+ }
+ if(best.length<w*h*.015||best.length>w*h*.85)throw Error('No distinct subject. Draw the outline or try AI.')
+ let x=0,y=0
+ for(const i of best){x+=i%w;y+=Math.floor(i/w);flags[i]=1}
+ x=x/best.length+.5;y=y/best.length+.5
+ if(!flags[Math.floor(y)*w+Math.floor(x)])throw Error('Complex outline. Try a manual mask.')
+ return Array.from({length:24},(_,j)=>{
+  const angle=j*Math.PI/12,dx=Math.cos(angle),dy=Math.sin(angle)
+  let u=x,v=y
+  while(u>=0&&v>=0&&u<w&&v<h&&flags[Math.floor(v)*w+Math.floor(u)]){u+=dx*.5;v+=dy*.5}
+  return [clamp(u/w,0,1),clamp(v/h,0,1)]
+ })
 }

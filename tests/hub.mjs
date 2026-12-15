@@ -419,3 +419,16 @@ test('Billing allows standard checkout links and rejects unexpected destinations
   }
  }finally{global.fetch=old}
 })
+
+test('One-frame vision outline validates coordinates and depth before preview',async()=>{
+ const old=global.fetch,env={OPENAI_API_KEY:'mock'}
+ const input={outline:true,pictures:['data:image/jpeg;base64,YQ=='],prompt:'car'}
+ const points=[[0,0],[.5,0],[1,0],[1,.5],[1,1],[.5,1],[0,1],[0,.5]]
+ try{
+  global.fetch=async()=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({points,depth:'near'})}]}]})
+  assert.deepEqual(await (await post('vision',input,env)).json(),{points,depth:'near'})
+  points[0][0]=-1
+  assert.equal((await post('vision',input,env)).status,422)
+  assert.equal((await post('vision',{...input,pictures:input.pictures.concat(input.pictures)},env)).status,400)
+ }finally{global.fetch=old}
+})

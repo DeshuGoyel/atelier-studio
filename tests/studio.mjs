@@ -816,3 +816,12 @@ test('Foreground tracking follows texture, refuses missing detail and preserves 
  const keys=[{frame:0},{frame:1,auto:true},{frame:4},{frame:7,auto:true}]
  assert.deepEqual(Array.from(env.trackedMaskKeys(keys,0,3,[{frame:2,auto:true}]),k=>k.frame),[0,2,4,7])
 })
+
+test('Local outline finds the main subject and rejects a flat background',()=>{
+ const pixels=new Uint8Array(100*100*4)
+ assert.throws(()=>env.localContour(pixels,100,100))
+ for(let y=20;y<80;y++)for(let x=30;x<70;x++)pixels[(y*100+x)*4]=220
+ const pts=env.localContour(pixels,100,100)
+ assert.equal(pts.length,24)
+ assert.ok(Math.abs(pts[0][0]-.7)<.01&&Math.abs(pts[6][1]-.8)<.01)
+})

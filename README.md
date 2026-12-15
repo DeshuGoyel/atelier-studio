@@ -361,3 +361,16 @@ The Blender tracked title export includes the contour as an animated Cycles hold
 On a text layer over an imported video, save a foreground polygon around a textured subject. With the playhead still on that key, choose Track mask forward. The editor samples the video locally, checks motion in both directions and moves the polygon where enough interior patches agree. It stops at a cut, the next manual key, the end of the layer or a loss of confidence. Moving away during analysis cancels the run. Undo restores the previous mask.
 
 Review generated keys before export. The outline translates as a unit. Fast movement, repeated patterns, low texture, changes in shape and camera zoom can cause drift. Save a corrected mask at a later frame to restart there. This feature does not infer the initial silhouette or depth.
+
+### Foreground suggestions and 3D camera solve
+
+On a text layer without mask keys, open Animate foreground mask. Find outline locally estimates the largest contrasting subject against a simple background. AI outline + depth optionally sends one visible preview JPEG and a short subject description to the configured OpenAI vision route after confirmation. It suggests a polygon and a near, middle or far estimate. Review the vertices, save a key and use Track mask forward. The estimate is qualitative and does not drive the camera solve.
+
+For separate offline matchmoving, download camera_fit.py and camera_scene.py from Blender export. Use Python 3 with NumPy and SciPy, FFmpeg and FFprobe, and Blender 4.3. Put a constant 24 fps clip with upright encoded pixels and no rotation metadata beside the scripts. Supply the actual horizontal field of view. Use new output filenames.
+
+```sh
+python camera_fit.py shot.mp4 solve.json --hfov 65 --seconds 3
+blender -b --factory-startup --python-exit-code 1 --python camera_scene.py -- solve.json camera.blend
+```
+
+The solver tracks the first 1–10 seconds at 12 samples per second, triangulates stationary landmarks from the endpoints and estimates each camera pose. The final sample can be one frame short. It assumes a centered pinhole lens and fixes the endpoint baseline to one unit. Use textured scenes with parallax, constant intrinsics and little independent object motion. Reprojection checks can reject poor tracks but cannot guarantee an accurate camera. Rolling shutter, cuts, lens distortion and repetitive textures can produce drift. Inspect the landmark mesh in edit mode over the viewport movie. The separate scene has no rendered background, dense depth map or automatic compositing with the title export. Run python3 tests/camera_fit.py from the repo to check known camera motion and depth.

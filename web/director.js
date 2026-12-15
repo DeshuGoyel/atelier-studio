@@ -408,7 +408,13 @@ function blenderManifest(data,clips){
 }
 if(typeof document!=='undefined')$('blendOut').onclick=()=>{
  panel('Blender · editable timeline',`<p>Transfer the primary cut, source audio and shot markers. Use original 24 fps videos or stills. Grades, effects, unselected layers and music stay in ATELIER.</p>
- <p>Save both files next to your original media. Run this command in that folder with Blender installed.</p>
+ <details><summary>3D camera solve · local beta</summary>
+ <p>Use one steady, translating 24 fps MP4 shot, with textured objects at different distances. Place both scripts next to the clip. Requires Python with NumPy and SciPy, FFmpeg, FFprobe and Blender. Replace 65 with your horizontal field of view in degrees.</p>
+ <a href="/camera_fit.py" download>Download camera solver</a> · <a href="/camera_scene.py" download>Download Blender camera importer</a>
+ <pre style="white-space:pre-wrap">python camera_fit.py shot.mp4 solve.json --hfov 65 --seconds 3
+blender -b --factory-startup --python-exit-code 1 --python camera_scene.py -- solve.json camera.blend</pre>
+ <p>Open camera.blend to inspect the separate camera path and relative depth points. The background movie is a viewport guide. Avoid pure rotation, zoom and cuts.</p></details>
+ <p>Save both timeline files next to your original media. Run this command in that folder with Blender installed.</p>
  <pre style="white-space:pre-wrap">blender -b --factory-startup --python-exit-code 1 --python atelier_blender.py -- cuts.json edit.blend</pre>
  <label>Convert a text layer to tracked 3D lettering<select id=blendMotion><option value="">None</option></select></label>
  <small>Use Track from layer centre first or animate manually. Position, relative size, rotation and opacity are sampled at 24 fps. Uses a fixed camera. Enable backing for contrast on bright footage.</small>
