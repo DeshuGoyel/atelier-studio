@@ -63,6 +63,35 @@ function trackReader(track,fallback,position=false){
   return a.map((x,i)=>x+(b[i]-x)*templateEase(k,u,i))
  }
 }
+// Expand translation-only precomps in stacking order. Keep child tracks in local time.
+function templateTree(input,assets){
+ const result=[]
+ let visited=0
+ function visit(list,lo,hi,shift,dx,dy,path){
+  for(const layer of list){
+   if(++visited>500)throw Error('Too many nested layers.')
+   const ip=Math.max(lo,(layer.ip??lo-shift)+shift)
+   const op=Math.min(hi,(layer.op??hi-shift)+shift)
+   if(layer.ty!==0){
+    result.push({layer:{...layer,ip,op},shift,dx,dy})
+    continue
+   }
+   const asset=assets.get(layer.refId),ks=layer.ks||{}
+   if(path.includes(layer.refId)||path.length>=8)throw Error('Circular or excessive nesting.')
+   const p=ks.p?.k??[0,0],a=ks.a?.k??[0,0],s=ks.s?.k??[100,100]
+   const st=layer.st??0
+   if(!Array.isArray(asset?.layers)||layer.hd||layer.ddd||layer.parent!=null||layer.tt||layer.td||layer.tm||layer.hasMask||layer.ef?.length||
+    layer.sr!=null&&layer.sr!==1||ks.p?.s||[ks.p,ks.a,ks.s,ks.r,ks.o].some(v=>v?.a)||
+    ![p[0],p[1],a[0],a[1],st,ip,op].every(Number.isFinite)||s[0]!==100||s[1]!==100||(ks.r?.k??0)!==0||(ks.o?.k??100)!==100||ip>=op){
+    result.push({layer,shift,dx,dy})
+    continue
+   }
+   visit(asset.layers,ip,op,shift+st,dx+p[0]-a[0],dy+p[1]-a[1],[...path,layer.refId])
+  }
+ }
+ visit(input.layers,input.ip??0,input.op,0,0,0,[])
+ return result
+}
 function decodeTemplate(input){
  if(!Array.isArray(input?.layers)||!input.layers.length||input.layers.length>100)throw Error('Expected 1–100 template layers.')
  if(input.format==='atelier-ae-1')return {layers:input.layers,skipped:Number.isSafeInteger(input.skipped)&&input.skipped>0?input.skipped:0,flatten:Number.isSafeInteger(input.flatten)&&input.flatten>0?input.flatten:0}
@@ -71,13 +100,13 @@ function decodeTemplate(input){
  const assets=new Map((input.assets||[]).map(x=>[x.id,x])),layers=[]
  const scalar=x=>Array.isArray(x)?x[0]:x
  let skipped=0
- for(const original of [...input.layers].reverse()){
+ for(const {layer:original,shift,dx,dy} of templateTree(input,assets).reverse()){
   const docs=original.ty===5?original.t?.d?.k:null
   const before=layers.length
   const changes=Array.isArray(docs)&&docs.length?docs:[null]
   if(changes.length>100||changes.some((k,i)=>i&&(!Number.isFinite(k?.t)||k.t<=(changes[i-1]?.t??-Infinity))))throw Error('Invalid or excessive title changes.')
   for(const [i,change] of changes.entries()){
-  const l={...original,ip:Math.max(original.ip??ip,i?change.t:ip),op:Math.min(original.op??op,changes[i+1]?.t??op)}
+  const l={...original,ip:Math.max(original.ip??ip,i?change.t+shift:ip),op:Math.min(original.op??op,changes[i+1]?changes[i+1].t+shift:op)}
 
   if(![2,5].includes(l.ty)||l.hd||l.ddd||l.parent!=null||l.tt||l.td||!l.ks||l.sr!=null&&l.sr!==1)continue
   const start=Math.max(0,Math.round(((l.ip??ip)-ip)*24/fr)),end=Math.round((Math.min(l.op??op,op)-ip)*24/fr)
@@ -92,8 +121,8 @@ function decodeTemplate(input){
   const pos=templatePosition(l.ks.p,w,h),rot=trackReader(l.ks.r,0),size=trackReader(l.ks.s,[100,100]),opacity=trackReader(l.ks.o,100)
   const keys=[],stride=Math.max(1,Math.ceil((end-start)/1499))
   for(let frame=0;frame<end-start;frame+=stride){
-   const time=ip+(start+frame)*fr/24,xy=pos(time)
-   keys.push({frame,X:xy[0]*100/w,Y:xy[1]*100/h,Size:scalar(size(time))*factor,Opacity:scalar(opacity(time)),Rotation:scalar(rot(time))})
+   const time=ip+(start+frame)*fr/24-shift,xy=pos(time)
+   keys.push({frame,X:(xy[0]+dx)*100/w,Y:(xy[1]+dy)*100/h,Size:scalar(size(time))*factor,Opacity:scalar(opacity(time)),Rotation:scalar(rot(time))})
   }
   layers.push({kind:isText?'text':'image',start,end,text,color,font:/mono|courier/i.test(doc?.f)?'monospace':/serif|times|georgia/i.test(doc?.f)?'Georgia':'Arial',keys})
   }

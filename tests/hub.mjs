@@ -408,3 +408,14 @@ test('video history scopes jobs to owner and excludes prompts and provider ident
   assert.equal(calls,1)
  }finally{global.fetch=saved}
 })
+
+test('Billing allows standard checkout links and rejects unexpected destinations',async()=>{
+ const old=global.fetch,env={STRIPE_SECRET:'mock',STRIPE_PRICE:'price_expected'}
+ try{
+  for(const url of ['https://checkout.stripe.com/c/pay/test#token','https://example.org/checkout','http://checkout.stripe.com/test','https://user@checkout.stripe.com/test',null]){
+   global.fetch=async path=>Response.json(path.endsWith('/prices/price_expected')?{id:'price_expected',active:true,type:'recurring',recurring:{interval:'month'}}:{url})
+   const response=await post('billing',{action:'subscribe'},env,'redirect-test')
+   assert.equal(response.status,url?.endsWith('#token')?200:502)
+  }
+ }finally{global.fetch=old}
+})

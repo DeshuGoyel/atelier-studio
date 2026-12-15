@@ -125,7 +125,7 @@ Each room lasts 24 hours. The creator can close it early, replacing the stored e
 
 ## Studio expansion — review branch
 
-This branch has not been deployed. Run npm test, npm run build and python3 tests/encoding_test.py before release. Exercise the browser editor, actual After Effects export, Stripe test mode and a GPU host before enabling remote services.
+Verify the target deployment before release. Run npm test, npm run build and python3 tests/encoding_test.py before release. Exercise the browser editor, actual After Effects export, Stripe test mode and a GPU host before enabling remote services.
 
 * **Story** opens the vision planner. Each video sends a JPEG strip sampled at 12%, 50% and 88% of the trimmed scene. Stills use one frame. Pick a story arc and supply a brief. Chronological documentary preserves order. Optional beat labels appear in the preview. This does not transcribe speech.
 * **Media vault** now filters by name and type. Shortcut buttons open story planning, layers, recipes and quality checks. Search updates are batched to animation frames. Green suppression reuses a canvas per keyed layer.
@@ -204,7 +204,7 @@ Team owners can create, replace or revoke a viewer code. Only share the viewer c
 
 Supply an SRT or enable transcription for a source MP4/WebM up to 24 MB. Optional vision pairs the transcript with up to 12 sampled frames and validates the model's ordered choices against your duration budget. A local reference may adjust the grade. The payment confirmation covers up to two calls. Review the proposal before applying.
 
-Production tools → AE & Lottie templates accepts simple 2D Lottie JSON compositions of up to 120 seconds and 100 layers. Match images by filename in the vault. Replace titles during review. Position, rotation, uniform scale and opacity support linear, hold and cubic Bézier timing. Separate X/Y tracks and curved 2D position paths are sampled on the 24 fps timeline with approximate path distances. For long layers the sampling stride increases to limit key counts. Spatial overshoot, original fonts, text animators, shape paths, parenting, mattes, effects, nested compositions and embedded assets are not reproduced. No script expressions are executed. Binary AEP files still require After Effects.
+Production tools → AE & Lottie templates accepts simple 2D Lottie JSON compositions of up to 120 seconds and 100 layers. Match images by filename in the vault. Replace titles during review. Position, rotation, uniform scale and opacity support linear, hold and cubic Bézier timing. Separate X/Y tracks and curved 2D position paths are sampled on the 24 fps timeline with approximate path distances. For long layers the sampling stride increases to limit key counts. Nested groups with fixed translation and normal timing preserve child in/out ranges and keyframes up to eight levels deep. Spatial overshoot, original fonts, text animators, shape paths, parenting, mattes, effects, animated group transforms and embedded assets are not reproduced. No script expressions are executed. Binary AEP files still require After Effects.
 
 Production tools → Service status → Test services checks a scoped storage listing, the encoder's authenticated one-frame check and the configured recurring price. No purchase, generation or user footage upload occurs. A successful price lookup alone does not verify the full billing lifecycle.
 
@@ -325,3 +325,11 @@ After the server has saved the job, reopen AI B-roll and choose Load account job
 ### Director export review
 
 With subtitle or transcription timings and automatic corrections enabled, Director can shift a continuous run of shots by up to 12 frames to avoid splitting a cue. It preserves shot lengths and complete cues within the run. Trim sliders refresh the checks. Timeline, exposure and unresolved cue warnings pause automatic export for manual review. Missing sources and invalid source ranges require fixing before applying. Without timing data, speech is unchecked. Always listen to the cut before release.
+
+### Render and billing checks
+
+In Blender export, enable Rack focus with an opening title or shot titles. It enables the perspective orbit, animates focus toward the lettering and adds a moving cool edge light. Use Blender 4.3 and the matching exporter script.
+
+The encoder checks the last video presentation timestamp, frame rate, dimensions, video codec, audio stream count and AAC sample rate before delivering MP4. Run python3 tests/encoding_test.py on a CPU host for queue integration checks. Redeploy the separate encoder container to apply changes there.
+
+Billing redirects accept standard HTTPS checkout.stripe.com and billing.stripe.com destinations only. Custom billing domains need explicit support. No live activation is implied by passing mocked tests.

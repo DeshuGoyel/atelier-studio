@@ -3,6 +3,13 @@ const invalid=()=>reply({error:'Invalid request'},400)
 const disabled=()=>reply({error:'Service not configured'},503)
 const validId=s=>uuid(s)
 const digest=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t))),x=>x.toString(16).padStart(2,'0')).join('')
+function billingLink(session,host){
+ try{
+  const url=new URL(session.url)
+  if(url.origin==='https://'+host&&!url.username&&!url.password&&url.pathname.length>1)return reply({url:url.href})
+ }catch{}
+ return reply({error:'Invalid billing destination'},502)
+}
 async function stripe(env,route,params,dedupe){
  const res=await fetch('https://api.stripe.com/v1/'+route,{method:params?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+env.STRIPE_SECRET,...(dedupe?{'Idempotency-Key':dedupe}:{})},body:params?new URLSearchParams(params):undefined})
  if(!res.ok)throw Error('Payment provider failed')
@@ -229,7 +236,7 @@ async function handle(req,env){
   if(entry){
    const info=JSON.parse(await entry.text()),sub=await stripe(env,'subscriptions/'+info.sub)
    if(!info.customer||sub.customer!==info.customer)return invalid()
-   if(data.action==='manage')return reply(await stripe(env,'billing_portal/sessions',{customer:info.customer,return_url:u.origin}))
+   if(data.action==='manage')return billingLink(await stripe(env,'billing_portal/sessions',{customer:info.customer,return_url:u.origin}),'billing.stripe.com')
    if(sub.status!=='canceled'||data.action!=='subscribe')return reply({status:sub.status})
   }
   if(data.action!=='subscribe')return reply({status:'Free'})
@@ -238,7 +245,7 @@ async function handle(req,env){
   if(price.livemode===true&&env.ACTIVATE_LIVE_BILLING!=='1')return reply({error:'Live checkout disabled'},403)
   if(price.id!==env.STRIPE_PRICE||!price.active||price.type!=='recurring'||!price.recurring?.interval)return reply({error:'Recurring plan unavailable'},409)
   const session=await stripe(env,'checkout/sessions',{mode:'subscription',client_reference_id:id,'line_items[0][price]':env.STRIPE_PRICE,'line_items[0][quantity]':1,success_url:u.origin+'/?session={CHECKOUT_SESSION_ID}',cancel_url:u.origin},'atelier-'+await digest([id,env.STRIPE_PRICE,u.origin,Math.floor(Date.now()/1800000)].join('|')))
-  return reply({url:session.url})
+  return billingLink(session,'checkout.stripe.com')
  }
  if(path==='/api/render'){
   if(!gpu||!store)return disabled()

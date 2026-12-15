@@ -2,7 +2,7 @@
 import bpy, json, sys
 from pathlib import Path
 
-def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title'):
+def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title', focus=False):
     if not isinstance(text,str) or not text.strip() or len(text)>50:
         raise ValueError('Use 1–50 characters for the opening title')
     from mathutils import Vector
@@ -103,6 +103,27 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
             for f,size in [(1,.01),(max(2,title.frame_end//3),1),(title.frame_end,.65)]:
                 rule.scale.x=size
                 rule.keyframe_insert(data_path='scale',frame=f)
+    if focus:
+        # Start behind the type and settle on its face as the camera approaches.
+        dof=cam.data.dof
+        dof.use_dof=True
+        dof.aperture_fstop=1.4
+        dof.aperture_blades=7
+        rim=add('Travelling edge light',bpy.data.lights.new('Edge light','AREA'),(-4,2,1))
+        rim.data.color=(.48,.73,1)
+        rim.data.size=1.25
+        for u,delta,power in [(0,6,0),(.28,0,180),(.66,0,90),(1,0,0)]:
+            frame=1+round(u*(title.frame_end-1))
+            title.frame_set(frame)
+            dof.focus_distance=max(.1,(cam.location-obj.location).dot(cam.rotation_euler.to_matrix() @ Vector((0,0,1)))+delta)
+            dof.keyframe_insert(data_path='focus_distance',frame=frame)
+            rim.location.x=8*u-4
+            rim.rotation_euler=(-rim.location).to_track_quat('-Z','Y').to_euler()
+            for field in ('location','rotation_euler'):
+                rim.keyframe_insert(data_path=field,frame=frame)
+            rim.data.energy=power
+            rim.data.keyframe_insert(data_path='energy',frame=frame)
+        title.frame_set(1)
     strip=editor.new_scene(label,title,3,start)
     strip.frame_final_duration=title.frame_end
     strip.blend_type='ALPHA_OVER'
@@ -185,8 +206,9 @@ def build(manifest, output):
         else:
             strips.remove(sound)
     scene.frame_start,scene.frame_end = 1,cursor
+    focus=data.get('rackFocus') is True
     if data.get('openingTitle'):
-        opening_title(strips,data['openingTitle'],w,h,cursor,data.get('cameraMove')=='orbit',data.get('titleDepth') is True)
+        opening_title(strips,data['openingTitle'],w,h,cursor,focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,focus=focus)
     title_end=min(72,cursor) if data.get('openingTitle') else 0
     captions=data.get('shotTitles',[])
     if not isinstance(captions,list) or len(captions)>32:
@@ -200,7 +222,7 @@ def build(manifest, output):
         if first<title_end or row['dur']<12:
             raise ValueError('Titles must be ordered, non-overlapping and at least 12 frames long')
         title_end=first+min(row['dur'],72)
-        opening_title(strips,item['text'],w,h,row['dur'],data.get('cameraMove')=='orbit',data.get('titleDepth') is True,first+1,'Shot %02d title'%(index+1))
+        opening_title(strips,item['text'],w,h,row['dur'],focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,first+1,'Shot %02d title'%(index+1),focus=focus)
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)

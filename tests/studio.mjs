@@ -750,3 +750,19 @@ test('Lottie imports split axes and curved positions as editable title keys',()=
  assert.ok(Math.abs(arc[12].X-50)<.001)
  assert.equal(arc[24].X,100)
 })
+
+test('Nested templates preserve local time, translation, holds and visible ranges',()=>{
+ const title={ty:5,ip:0,op:48,ks:{p:{a:1,k:[{t:0,s:[0,0]},{t:24,s:[24,0]}]}},t:{d:{k:[{s:{t:'First',s:12}},{t:12,s:{t:'Second',s:12}}]}}}
+ const group={ty:0,refId:'inner',ip:12,op:32,st:10,ks:{p:{k:[10,20]},a:{k:[5,0]}}}
+ const input={w:100,h:100,fr:24,op:48,layers:[group],assets:[{id:'inner',layers:[title]}]}
+ const {layers}=env.decodeTemplate(input)
+ assert.equal(layers.length,2)
+ assert.equal(layers[0].start,12);assert.equal(layers[0].end,22)
+ assert.equal(layers[1].start,22);assert.equal(layers[1].end,32)
+ assert.equal(layers[1].keys[0].X,17);assert.equal(layers[1].keys[0].Y,20)
+ group.ks.r={k:45}
+ assert.equal(env.decodeTemplate({...input,layers:[group,title]}).skipped,1)
+ delete group.ks.r
+ input.assets[0].layers=[group]
+ assert.throws(()=>env.decodeTemplate(input),/Circular/)
+})

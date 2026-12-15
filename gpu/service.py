@@ -7,9 +7,29 @@ def encode(src,dest):
     codec=os.environ.get('ENCODER','h264_nvenc')
     if codec not in ('h264_nvenc','libx264'):raise ValueError('invalid codec')
     subprocess.run(['ffmpeg','-nostdin','-v','error','-protocol_whitelist','file,pipe','-f','webm','-i',str(src),'-map','0:v:0','-map','0:a?','-vf','fps=24,format=yuv420p','-c:v',codec,'-b:v','24M','-c:a','aac','-ar','48000','-movflags','+faststart','-fs','180M',str(dest)],check=True,timeout=240)
-    def length(path):
-        return float(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',str(path)],timeout=30).splitlines()[-1])
-    if dest.stat().st_size>=179*1024*1024 or abs(length(src)-length(dest))>.2:raise ValueError('incomplete output')
+    verify_output(src,dest)
+
+def verify_output(src,dest):
+    """Check presentation time independently of packet decode order (B-frames)."""
+    def inspect(path,fmt):
+        info=json.loads(subprocess.check_output([
+            'ffprobe','-v','error','-protocol_whitelist','file,pipe','-f',fmt,
+            '-show_entries','stream=codec_type,codec_name,width,height,avg_frame_rate,sample_rate',
+            '-of','json',str(path)],timeout=15))
+        video=next(s for s in info['streams'] if s['codec_type']=='video')
+        audio=[s for s in info['streams'] if s['codec_type']=='audio']
+        times=subprocess.check_output(['ffprobe','-v','error','-protocol_whitelist','file,pipe','-f',fmt,
+            '-select_streams','v:0','-show_entries','packet=pts_time','-of','csv=p=0',str(path)],timeout=30)
+        return video,audio,max(float(x) for x in times.splitlines() if x and x!=b'N/A')
+    source,sound,source_end=inspect(src,'webm')
+    output,audio,output_end=inspect(dest,'mov')
+    if dest.stat().st_size>=179*1024*1024 or abs(source_end-output_end)>.2:
+        raise ValueError('incomplete output')
+    if output['codec_name']!='h264' or output['avg_frame_rate']!='24/1' or any(output[k]!=source[k] for k in ('width','height')):
+        raise ValueError('unexpected video format')
+    if len(audio)!=len(sound) or any(a['codec_name']!='aac' or a['sample_rate']!='48000' for a in audio):
+        raise ValueError('missing or invalid audio')
+
 @app.post('/encode')
 async def render(request:Request):
     secret=os.getenv('RENDER_SECRET')
