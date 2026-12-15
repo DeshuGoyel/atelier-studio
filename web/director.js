@@ -110,7 +110,7 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
   let reference,template=[]
   const started=performance.now()
   const guard=$('cueGuard').files[0]
-  if(guard?.size>1000000)throw Error('Choose an SRT under 1 MB.')
+  if(guard?.size>1000000)throw Error('Choose SRT or JSON under 1 MB.')
   const cues=guard?parseSourceSrt(await guard.text()):[]
   if(guard&&!cues.some(c=>c.start<seconds))throw Error('Subtitle times fall outside this video.')
   if(subs&&!guard)throw Error('Choose a source SRT for captions.')
@@ -160,6 +160,37 @@ if(typeof document!=='undefined')$('autoHighlights').onclick=()=>{
  accept.onclick=()=>{checkpoint();Object.assign(p,proposal);t=0;$('box').close();refresh(0)}
 }
 
+function wordCaptions(words,clips,m){
+ if(!Array.isArray(words)||!words.length||words.length>10000)throw Error('Expected 1–10000 timestamped words.')
+ let prev=-1
+ const items=words.map(({word,start,end})=>{
+  if(typeof word!=='string'||!word.trim()||word.length>150||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start<prev||end<=start)throw Error('Use ordered word, start and end values in seconds.')
+  prev=start
+  const a=Math.round(start*24)
+  return {a,b:Math.max(a+1,Math.round(end*24)),word:word.trim()}
+ })
+ const rows=[]
+ let cursor=0
+ for(const c of clips){
+  let row
+  if(c.m===m)for(const {a,b,word} of items){
+   if(a>=c.offset+c.n)break
+   if(b<=c.offset)continue
+   const start=cursor+Math.max(0,a-c.offset),end=cursor+Math.min(c.n,b-c.offset)
+   if(!row||start-row.end>12||row.timing.starts.length>=4){
+    if(row)row.end=Math.min(row.end,start)
+    row={start,end,text:'',timing:{starts:[]}}
+    rows.push(row)
+    if(rows.length>300)throw Error('More than 300 captions. Use a shorter cut.')
+   }
+   row.end=Math.max(row.end,end)
+   row.text=row.timing.text=(row.text+' '+word).trim()
+   for(const token of word.split(/\s+/))row.timing.starts.push(start-row.start)
+  }
+  cursor+=c.n
+ }
+ return rows
+}
 function mapCaptions(segments,clips,m){
  const out=[]
  let cursor=0
@@ -176,7 +207,7 @@ function mapCaptions(segments,clips,m){
 }
 if(typeof document!=='undefined')$('speechStudio').onclick=async()=>{
  panel('Voice & captions',`<h3>Whisper · timed text</h3><p class=tip>Transcribes the selected scene’s full source video (MP4 or WebM up to 24 MB). Captions follow its trims across the timeline. Review text at cut boundaries.</p>
- <label>Local source subtitles · SRT <input type=file id=localSubs accept=".srt"></label><button disabled id=listenClip>Transcribe source</button><button disabled id=writeSubs>Add caption layers</button>
+ <label>Local SRT or JSON array of {word, start, end} in seconds <input type=file id=localSubs accept=".srt,.json"></label><button disabled id=listenClip>Transcribe source</button><button disabled id=writeSubs>Add caption layers</button>
  <h3>ElevenLabs · narration</h3><textarea rows=3 id=voiceText maxlength=1000 placeholder="Enter narration in Hindi or English"></textarea><button disabled id=makeVoice>Create MP3 in media</button><p id=voiceState class=tip>Checking services…</p>`)
  const state=$('voiceState'),apply=$('writeSubs'),listen=$('listenClip'),voice=$('makeVoice')
  const flags=await account().catch(()=>({}))
@@ -190,9 +221,9 @@ if(typeof document!=='undefined')$('speechStudio').onclick=async()=>{
   apply.disabled=true
   try{
    const f=e.target.files[0]
-   if(!f||f.size>1000000||!media[m]?.video)throw Error('Select a video scene and an SRT under 1 MB.')
-   const parsed=parseSourceSrt(await f.text())
-   rows=mapCaptions(parsed,p.clips,m)
+   if(!f||f.size>1000000||!media[m]?.video)throw Error('Select a video scene and SRT or JSON under 1 MB.')
+   const raw=await f.text()
+   rows=/[.]json$/i.test(f.name)?wordCaptions(JSON.parse(raw),p.clips,m):mapCaptions(parseSourceSrt(raw),p.clips,m)
    stamp=JSON.stringify(p.clips)
    report(rows.length+' matching captions · '+(rows[0]?.text||'Check the source timing.'))
    apply.disabled=!rows.length
@@ -207,7 +238,7 @@ if(typeof document!=='undefined')$('speechStudio').onclick=async()=>{
   if(!r.ok)throw Error(data.error)
   if(state!==$('voiceState'))return
   stamp=JSON.stringify(p.clips)
-  rows=mapCaptions(data.segments,p.clips,m)
+  rows=data.words?.length?wordCaptions(data.words,p.clips,m):mapCaptions(data.segments,p.clips,m)
   report(rows.length+' matching captions\n'+rows.slice(0,5).map(x=>x.text).join('\n'))
   apply.disabled=!rows.length
  })

@@ -629,6 +629,7 @@ async function speechService(data,env,debit,transcribe){
   body.append('file',data.file,'source.'+ext)
   body.append('model','whisper-1')
   body.append('response_format','verbose_json')
+  for(const unit of ['segment','word'])body.append('timestamp_granularities[]',unit)
  }else{
   if(!env.ELEVENLABS_API_KEY||!/^[a-zA-Z0-9_-]{1,100}$/.test(env.ELEVENLABS_VOICE_ID||''))return disabled()
   if(typeof data.text!=='string'||!data.text.trim()||data.text.length>1000)return invalid()
@@ -644,9 +645,9 @@ async function speechService(data,env,debit,transcribe){
   if(!r.headers.get('content-type')?.startsWith('audio/'))return invalid()
   return new Response(r.body,{headers:{'Content-Type':'audio/mpeg','Cache-Control':'private,no-store'}})
  }
- const {segments}=await r.json()
+ const {segments,words}=await r.json()
  if(!Array.isArray(segments)||segments.length>1000)return reply({error:'Try shorter footage.'},422)
- return reply({segments:segments.map(({start,end,text})=>({start,end,text}))})
+ return reply({...Array.isArray(words)&&words.length<=10000?{words:words.map(({start,end,word})=>({start,end,word}))}:{},segments:segments.map(({start,end,text})=>({start,end,text}))})
 }
 
 // Stateless conversion from source ranges to the same portable EDL as the editor.

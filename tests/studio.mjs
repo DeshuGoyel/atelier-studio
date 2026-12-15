@@ -371,3 +371,20 @@ test('finish respects caption locks',()=>{
  const {fixed}=env.finishQuality({clips:[{m:0,n:24,offset:0}],layers:[layer,{...layer,lock:true,keys:structuredClone(layer.keys)}]},env.media)
  assert.equal(fixed.layers[0].keys[0].Y,82);assert.equal(fixed.layers[1].keys[0].Y,99)
 })
+test('word timestamps survive trimming and repeated clips',()=>{
+ const words=[{word:'a',start:0,end:.4},{word:'b',start:.5,end:1},{word:'c',start:1.1,end:2}]
+ const rows=env.wordCaptions(words,[{m:0,n:24,offset:12},{m:0,n:12,offset:0}],0)
+ assert.equal(rows[0].text,'b c');assert.equal(rows[0].timing.starts.join(), '0,14')
+ assert.equal(rows[0].end,24);assert.equal(rows[1].start,24)
+ assert.throws(()=>env.wordCaptions(words.reverse(),[],0))
+})
+test('kinetic accent respects uneven word starts',()=>{
+ const hot=[]
+ env.kineticLine({measureText:()=>({width:5}),save(){},restore(){},scale(){},fillText(w){if(this.fillStyle==='red')hot.push(w)}},'a b',15,20,500,'red',{text:'a b',starts:[0,18]})
+ assert.equal(hot.join(),'a')
+})
+test('face crop holds missed detections and resists distant subjects',()=>{
+ assert.equal(env.facePath([{}]),null)
+ const path=env.facePath([{}, {faces:[[.2,.4,99]]},{},{faces:[[.9,.5,110],[.21,.4,90]]}])
+ assert.equal(path[0][0],.2);assert.equal(path[2][0],.2);assert.ok(path[3][0]<.21)
+})

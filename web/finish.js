@@ -77,6 +77,21 @@ function focusPosition(path,u){
  const pos=clamp(u,0,1)*(path.length-1),i=Math.floor(pos),a=path[i],b=path[i+1]||a
  return a.map((v,j)=>v+(b[j]-v)*(pos-i))
 }
+function facePath(samples){
+ let last,found=0
+ const path=samples.map(({faces=[]})=>{
+  const score=([x,y,size])=>size/(1+(last?8*Math.hypot(x-last[0],y-last[1]):0))
+  const face=faces.reduce((a,b)=>!a||score(b)>score(a)?b:a,null)
+  if(face){
+   found++
+   last=face.slice(0,2).map((v,j)=>clamp(last?.[j]*.55+v*.45||v,0,1))
+  }
+  return last
+ })
+ if(!found)return null
+ const first=path.find(Boolean)
+ return path.map(x=>x||first)
+}
 function autoFocus(samples){
  const first=samples[0].lum
  let best=-1,x=24,y=13
@@ -94,8 +109,10 @@ function autoFocus(samples){
   return [0,1].map(j=>group.reduce((sum,a)=>sum+a[j],0)/group.length/(j?26:47))
  })
 }
-function kineticLine(g,text,frame,span,width,accent){
- const words=text.trim().split(/\s+/),step=Math.max(1,span/words.length),active=Math.min(words.length-1,Math.floor(frame/step))
+function kineticLine(g,text,frame,span,width,accent,timing){
+ const words=text.trim().split(/\s+/),step=Math.max(1,span/words.length),synced=timing?.text===text&&timing.starts?.length===words.length
+ const active=synced?Math.max(0,timing.starts.findLastIndex(t=>t<=frame)):Math.min(words.length-1,Math.floor(frame/step))
+ const phase=synced?(frame-timing.starts[active])/Math.max(1,(timing.starts[active+1]??span)-timing.starts[active]):frame/step-active
  const start=Math.floor(active/4)*4,shown=words.slice(start,start+4),space=g.measureText(' ').width
  const widths=shown.map(word=>g.measureText(word).width),total=widths.reduce((s,x)=>s+x,0)+space*(shown.length-1)
  g.save();g.scale(Math.min(1,width*.87/Math.max(total,1)),1)
@@ -103,7 +120,7 @@ function kineticLine(g,text,frame,span,width,accent){
  for(const [i,word] of shown.entries()){
   const hot=start+i===active
   g.fillStyle=hot?accent:'#fff'
-  g.fillText(word,x+widths[i]/2,hot?-width*.009*Math.sin(Math.PI*(frame/step-active)):0)
+  g.fillText(word,x+widths[i]/2,hot?-width*.009*Math.sin(Math.PI*phase):0)
   x+=widths[i]+space
  }
  g.restore()
@@ -123,8 +140,8 @@ function durationOf(clips){return clips.reduce((a,c)=>a+c.n,0)}
 $('finishing').onclick=()=>{
  panel('Finish & reframe',`<p>Switch format and repair unlocked ranges and caption margins. Existing source media stays unchanged. Use Undo to restore the cut.</p>
  <div class=tools><button id=fmtTall>Reels · 9:16</button><button id=fmtSquare>Square · 1:1</button><button id=fmtWide>YouTube · 16:9</button></div>
- <label><input id=autoFrame type=checkbox> Track moving detail in each video locally. Check crops for faces.</label>
- <label><input id=popSubs type=checkbox> Animate speech captions in four-word groups. Timing is estimated per cue.</label>
+ <label><input id=autoFrame type=checkbox> Follow faces locally when supported, otherwise track moving detail. Review crops.</label>
+ <label><input id=popSubs type=checkbox> Animate speech captions in four-word groups. Uses word timestamps when available. Otherwise estimates timing.</label>
  <label><input id=compress type=checkbox> Dialogue compression for preview and recording</label>
  <button class=accent id=finishApply>Finish current format</button><button id=clearFocus>Reset tracking</button>`)
  const apply=$('finishApply'),auto=$('autoFrame'),pop=$('popSubs'),compress=$('compress')
@@ -138,16 +155,22 @@ $('finishing').onclick=()=>{
    const {fixed,issues}=finishQuality(p,media)
    fixed.ratio=['9:16','1:1','16:9'][i]||p.ratio
    fixed.kinetic=pop.checked;fixed.compress=compress.checked
+   let detector,tracked=0,total=0
+   if(auto.checked&&typeof FaceDetector==='function')try{detector=new FaceDetector({fastMode:true,maxDetectedFaces:5})}catch{}
    if(i===4)for(const c of fixed.clips)delete c.focusPath
    else if(auto.checked)for(const [j,c] of fixed.clips.entries()){
     const item=media[c.m]
     if(!item.video||!item.file||c.n<3)continue
     report('Tracking scene '+(j+1)+' / '+fixed.clips.length)
-    c.focusPath=autoFocus(await videoSamples(item.file,Math.min(90,Math.max(2,Math.ceil(c.n/5))),c.n/24,null,c.offset/24))
+    total++
+    const samples=await videoSamples(item.file,Math.min(90,Math.max(2,Math.ceil(c.n/5))),c.n/24,null,c.offset/24,detector)
+    const faces=facePath(samples)
+    if(faces)tracked++
+    c.focusPath=faces||autoFocus(samples)
     if(!apply.isConnected||!$('box').open)return
    }
    checkpoint();p=fixed;$('box').close();refresh(index)
-   notice(issues.length?issues.length+' checks still need review · Inspect cut':'Finished · timing checks passed')
+   notice((total?tracked+' face tracks · '+(total-tracked)+' motion fallbacks · ':'')+(issues.length?issues.length+' checks still need review · Inspect cut':'Finished · timing checks passed'))
   }catch(e){report(e.message)}finally{busy=false;buttons.forEach(x=>x.disabled=false)}
  }
 }

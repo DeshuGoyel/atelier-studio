@@ -65,7 +65,7 @@ function once(e,evt,run){
   e.addEventListener(evt,success);e.addEventListener('error',error);run()
  })
 }
-async function videoSamples(file,num,range,report,startTime=0){
+async function videoSamples(file,num,range,report,startTime=0,detector=null){
  const e=document.createElement('video'),url=URL.createObjectURL(file)
  e.muted=true;e.preload='auto';e.playsInline=true
  try{
@@ -75,7 +75,11 @@ async function videoSamples(file,num,range,report,startTime=0){
   for(let i=0;i<num;i++){
    let time=end*(i+.25)/num
    await once(e,'seeked',()=>e.currentTime=startTime+time)
-   data.push({...inspectPixels(e),time});report?.(i+1,num)
+   let faces=[]
+   if(detector)try{
+    faces=(await detector.detect(e)).map(({boundingBox:b})=>[(b.x+b.width/2)/e.videoWidth,(b.y+b.height/2)/e.videoHeight,b.width*b.height])
+   }catch{detector=null}
+   data.push({...inspectPixels(e),time,faces});report?.(i+1,num)
   }
   return data
  }finally{e.removeAttribute('src');e.load();URL.revokeObjectURL(url)}
