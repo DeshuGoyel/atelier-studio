@@ -541,3 +541,9 @@ test('WebM recorder stop produces a benchmark reflecting measured elapsed time',
  const report=JSON.parse(await context.output.text())
  assert.equal(report.combinedSeconds,3.25);assert.equal(report.bytes,4);assert.equal(report.withinMinute,true)
 })
+test('playback checks warn on short video, low frame counts and missing expected audio',()=>{
+ const r={outputTargetSeconds:2,targetFps:24,audioExpected:true,bytes:100,playbackReachedEnd:true}
+ assert.equal(env.checkPlayback(r,2,48,0,'decoded').warnings.length,0)
+ assert.equal(env.checkPlayback(r,1,20,3,'silent').warnings.length,4)
+ assert.equal(env.checkPlayback({...r,audioExpected:false},2,48,0,'not requested').warnings.length,0)
+})

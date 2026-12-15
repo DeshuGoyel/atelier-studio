@@ -549,17 +549,86 @@ function recordingMetrics(run,clips,elapsed,bytes,width,height,issues,finished){
  const matched=run?.signature===cutSignature(clips)
  const planned=matched?run.planningSeconds:null
  const combined=matched?planned+elapsed:null
- return {scope:'Browser WebM · excludes import, review and download. Quality checks are timeline checks only.',
+ return {scope:'Browser WebM · excludes import, review and download. Timing excludes optional playback verification. Playback frame counts include dropped frames.',
   sourceCount:matched?run.sourceCount:null,sourceSeconds:matched?run.sourceSeconds:null,route:matched?run.route:null,
   planningSeconds:planned,recordingSeconds:elapsed,combinedSeconds:combined,
   outputTargetSeconds:clips.reduce((a,c)=>a+c.n,0)/24,shots:clips.length,
   targetFps:24,width,height,bytes,issueCount:issues,playbackReachedEnd:finished,
   withinMinute:matched&&finished&&bytes>0?combined<=60:null}
 }
-function showMetrics(report){
+function showMetrics(report,blob,video){
  const note=document.createElement('p'),button=document.createElement('button')
  note.textContent=(report.planningSeconds==null?'No matching Director plan':('Planning '+report.planningSeconds.toFixed(2)+'s'))+' · Recording '+report.recordingSeconds.toFixed(2)+'s'+(report.combinedSeconds==null?'':' · Combined '+report.combinedSeconds.toFixed(2)+'s')+' · '+report.issueCount+' timeline warnings'+(report.playbackReachedEnd&&report.bytes?'':' · Recording incomplete')
  button.textContent='Download benchmark JSON'
  button.onclick=()=>download(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),'ATELIER-browser-benchmark.json')
  $('box').append(note,button)
+ if(video&&blob?.size&&video.play){
+  const verify=document.createElement('button')
+  verify.textContent='Verify playback and audio · real time'
+  verify.onclick=()=>verifyRecording(blob,report,video,verify)
+  $('box').append(verify)
+  $('box').addEventListener('close',()=>{video.pause();URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load()},{once:true})
+ }
+}
+
+function checkPlayback(report,seconds,frames,dropped,audioState){
+ const expected=Math.round(report.outputTargetSeconds*report.targetFps)
+ const warnings=[]
+ if(!Number.isFinite(seconds)||Math.abs(seconds-report.outputTargetSeconds)>.25)warnings.push('Duration mismatch')
+ if(!Number.isFinite(frames)||frames<=0)warnings.push('Frame count unavailable')
+ else if(frames<expected*.95)warnings.push('Frame count below 95% of target')
+ if(dropped>0)warnings.push('Playback dropped frames')
+ if(report.audioExpected&&audioState!=='decoded')warnings.push('Expected audio '+audioState)
+ if(!report.playbackReachedEnd||!report.bytes)warnings.push('Incomplete recording')
+ return {seconds,frames,dropped,audioState,expectedFrames:expected,warnings}
+}
+
+async function verifyRecording(blob,report,video,button){
+ const live=()=>button.isConnected&&$('box').open
+ button.disabled=true
+ video.pause()
+ const previous=video.muted,rate=video.playbackRate
+ let audioState='not requested',timer,ended,failed
+ try{
+  if(report.audioExpected){
+   button.textContent='Checking audio…'
+   audioState='unverified'
+   if(blob.size<=64000000){
+    try{
+     const sample=await audio.decodeAudioData(await blob.arrayBuffer())
+     let peak=0
+     for(let c=0;c<sample.numberOfChannels;c++){
+      const pcm=sample.getChannelData(c)
+      for(let i=0;i<pcm.length;i++)peak=Math.max(peak,Math.abs(pcm[i]))
+     }
+     audioState=peak>.0001?'decoded':'silent'
+    }catch{audioState='unverified'}
+   }
+  }
+  if(!live())return
+  button.textContent='Checking playback…'
+  video.muted=true;video.playbackRate=1;video.controls=false
+  URL.revokeObjectURL(video.src)
+  video.src=URL.createObjectURL(blob)
+  await new Promise((resolve,reject)=>{
+   ended=resolve;failed=()=>reject(Error('Playback interrupted'))
+   video.addEventListener('ended',ended,{once:true})
+   video.addEventListener('error',failed,{once:true})
+   $('box').addEventListener('close',failed,{once:true})
+   timer=setTimeout(failed,(report.outputTargetSeconds+20)*1000)
+   video.play().catch(reject)
+  })
+  if(!live())return
+  const q=video.getVideoPlaybackQuality?.()
+  const check=checkPlayback(report,video.currentTime,q?.totalVideoFrames??null,q?.droppedVideoFrames??null,audioState)
+  report.playback=check
+  button.textContent=check.seconds.toFixed(2)+'s · '+(check.frames??'Unknown')+' playback frames · Audio '+audioState+' · '+(check.warnings.join(' / ')||'Checks passed')
+ }catch{if(live())button.textContent='Playback check failed · retry'}
+ finally{
+  clearTimeout(timer)
+  if(ended)video.removeEventListener('ended',ended)
+  if(failed){video.removeEventListener('error',failed);$('box').removeEventListener('close',failed)}
+  video.pause();video.controls=true;video.playbackRate=rate;video.muted=previous
+  if(live())button.disabled=false
+ }
 }

@@ -157,11 +157,13 @@ if(!audio){audio=new AudioContext();bus=audio.createMediaStreamDestination()}awa
 let first=media[selected().m].el;if(first.seeking)await new Promise(r=>first.addEventListener('seeked',r,{once:true}))
 let stream=cv.captureStream(24);if(p.foley||p.music>=0||p.clips.some(c=>media[c.m].video))stream.addTrack(bus.stream.getAudioTracks()[0]);let parts=[]
 rec=new MediaRecorder(stream,{mimeType:'video/webm',videoBitsPerSecond:6000000*factor*factor})
-let cancel=false
+let cancel=false,failed=false
+rec.onerror=()=>{failed=true;stop()}
 rec.ondataavailable=e=>parts.push(e.data)
 rec.onstop=()=>{
-const metrics=recordingMetrics(latestDirectorRun,p.clips,(performance.now()-recordStart)/1000,parts.reduce((s,b)=>s+b.size,0),cv.width,cv.height,issues.length,t>=duration()-1)
-;[cv.width,cv.height]=orig;paint();clearInterval(progress);stream.getVideoTracks()[0].stop();rec=null;$('box').close();$('box').oncancel=null;if(cancel)return;let blob=new Blob(parts,{type:'video/webm'});popup('<h3>Draft recorded</h3><small>'+Math.round(blob.size/1024)+' KB</small><video preload=auto controls style="width:100%"></video><button id=download class=accent>Download WebM</button> <button id=gpu>Cloud MP4</button><small id=gpuResult></small>');$('box').querySelector('video').src=URL.createObjectURL(blob);$('gpu').onclick=()=>gpuExport(blob);$('download').onclick=()=>download(blob,p.title+'.webm');showMetrics(metrics)}
+const metrics=recordingMetrics(latestDirectorRun,p.clips,(performance.now()-recordStart)/1000,parts.reduce((s,b)=>s+b.size,0),cv.width,cv.height,issues.length,!failed&&t>=duration()-1)
+metrics.audioExpected=!!(p.foley||p.music>=0||p.clips.some(c=>media[c.m].video&&c.Volume>0))
+;[cv.width,cv.height]=orig;paint();clearInterval(progress);stream.getVideoTracks()[0].stop();rec=null;$('box').close();$('box').oncancel=null;if(cancel)return;if(failed||!metrics.bytes||!metrics.playbackReachedEnd){notice('Recording incomplete. Keep the tab visible and retry at a lower resolution.');return}let blob=new Blob(parts,{type:'video/webm'});popup('<h3>Draft recorded</h3><small>'+Math.round(blob.size/1024)+' KB</small><video preload=auto controls style="width:100%"></video><button id=download class=accent>Download WebM</button> <button id=gpu>Cloud MP4</button><small id=gpuResult></small>');$('box').querySelector('video').src=URL.createObjectURL(blob);$('gpu').onclick=()=>gpuExport(blob);$('download').onclick=()=>download(blob,p.title+'.webm');showMetrics(metrics,blob,$('box').querySelector('video'))}
 $('box').innerHTML='<h3>Recording draft</h3><progress max="'+duration()+'"></progress> <button id=cancel>Cancel</button>'
 $('cancel').onclick=$('box').oncancel=()=>{cancel=true;stop()}
 let progress=setInterval(()=>$('box').querySelector('progress').value=t,100)
