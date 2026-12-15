@@ -339,3 +339,9 @@ Billing redirects accept standard HTTPS checkout.stripe.com and billing.stripe.c
 Run the latest Atelier.jsx in After Effects on a licensed composition. The exporter visits normal-speed 2D precomps up to eight levels deep and 1,000 layer visits. It clips child ranges to visible parent intervals and samples nested position, uniform scale, rotation and opacity at 24 fps. Reused compositions become separate editable layers. Import uniquely named footage before loading the JSON. The existing 100 output layer and 4 MB limits still apply.
 
 Use the full Adobe render for exact precomp edge clipping, overlapping translucent groups, mattes, effects and plugin output. Group opacity is approximated per child. Collapsed, time-remapped and stretched precomps are skipped. The web editor does not parse binary AEP files.
+
+### 3D lettering and shadows
+
+In Blender export, choose brass, silver or a custom sRGB brand colour for opening and shot titles. Lighting affects the final colour. Optional Cycles shadows fall on an invisible flat surface behind the title. This does not track the geometry of the underlying footage. Shadows increase the sample budget from 12 to 128 and narrow the lights. Keep shadows off for faster previews. Existing manifests retain brass and no catcher.
+
+Run the Blender checks with `blender -b --factory-startup --python-exit-code 1 --python tests/blender_titles.py`.

@@ -1,8 +1,22 @@
 """Import an ATELIER primary cut list into a fresh Blender session."""
-import bpy, json, sys
+import bpy, json, sys, re
 from pathlib import Path
 
-def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title', focus=False):
+def title_finish(data):
+    finish=data.get('titleFinish','brass')
+    if finish=='brass':
+        return ('Warm brass',(.95,.57,.16,1),.55,.28)
+    if finish=='silver':
+        return ('Brushed silver',(.72,.77,.86,1),.78,.38)
+    tint=data.get('titleTint')
+    if finish!='custom' or not isinstance(tint,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',tint):
+        raise ValueError('Invalid lettering finish or brand colour')
+    def linear(channel):
+        x=int(channel,16)/255
+        return x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4
+    return ('Brand enamel',tuple(linear(tint[i:i+2]) for i in (1,3,5))+(1,),.12,.32)
+
+def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title', focus=False, shadow=False, finish=None):
     if not isinstance(text,str) or not text.strip() or len(text)>50:
         raise ValueError('Use 1–50 characters for the opening title')
     from mathutils import Vector
@@ -36,16 +50,17 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
     font.bevel_depth=.012
     font.bevel_resolution=3
     obj=add('Editable lettering',font,(0,0,0))
-    gold=bpy.data.materials.new('Warm brass')
-    gold.diffuse_color=(.95,.57,.16,1)
-    gold.metallic=.55
-    gold.roughness=.28
+    name,rgba,metal,rough=finish or title_finish({})
+    gold=bpy.data.materials.new(name)
+    gold.diffuse_color=rgba
+    gold.metallic=metal
+    gold.roughness=rough
     font.materials.append(gold)
     for i,(pos,energy) in enumerate([((-3,4,5),580),((4,-1,3),270),((0,0,6),240)]):
         lamp=add('Softbox '+str(i),bpy.data.lights.new('Area','AREA'),pos)
         lamp.data.energy=energy
         lamp.data.shape='DISK'
-        lamp.data.size=5
+        lamp.data.size=1.6 if shadow else 5
         lamp.rotation_euler=(Vector((0,0,0))-lamp.location).to_track_quat('-Z','Y').to_euler()
     title.view_layers[0].update()
     fit=min(1.4,7.3*min(1,width/height)/max(.1,obj.dimensions.x),2.5*min(1,height/width)/max(.1,obj.dimensions.y))
@@ -124,6 +139,14 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
             rim.data.energy=power
             rim.data.keyframe_insert(data_path='energy',frame=frame)
         title.frame_set(1)
+    if shadow:
+        # A parallel receiver stays behind the backing and the orbit accents.
+        receiver=bpy.data.meshes.new('Shadow surface')
+        receiver.from_pydata([(-16,-16,0),(16,-16,0),(16,16,0),(-16,16,0)],[],[(0,1,2,3)])
+        receiver.update()
+        plane=add('Footage shadow catcher',receiver,(0,0,-.7))
+        plane.is_shadow_catcher=True
+        title.cycles.samples=128
     strip=editor.new_scene(label,title,3,start)
     strip.frame_final_duration=title.frame_end
     strip.blend_type='ALPHA_OVER'
@@ -207,8 +230,9 @@ def build(manifest, output):
             strips.remove(sound)
     scene.frame_start,scene.frame_end = 1,cursor
     focus=data.get('rackFocus') is True
+    style=dict(focus=focus,shadow=data.get('titleShadow') is True,finish=title_finish(data))
     if data.get('openingTitle'):
-        opening_title(strips,data['openingTitle'],w,h,cursor,focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,focus=focus)
+        opening_title(strips,data['openingTitle'],w,h,cursor,focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,**style)
     title_end=min(72,cursor) if data.get('openingTitle') else 0
     captions=data.get('shotTitles',[])
     if not isinstance(captions,list) or len(captions)>32:
@@ -222,7 +246,7 @@ def build(manifest, output):
         if first<title_end or row['dur']<12:
             raise ValueError('Titles must be ordered, non-overlapping and at least 12 frames long')
         title_end=first+min(row['dur'],72)
-        opening_title(strips,item['text'],w,h,row['dur'],focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,first+1,'Shot %02d title'%(index+1),focus=focus)
+        opening_title(strips,item['text'],w,h,row['dur'],focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,first+1,'Shot %02d title'%(index+1),**style)
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)
