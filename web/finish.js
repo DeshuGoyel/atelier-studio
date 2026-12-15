@@ -187,13 +187,47 @@ function coverageSlots(project){
  }
  return result
 }
-function placeCoverage(slot,m){
- const span=Math.min(slot.n,Math.floor(media[m].el.duration*24))
+function coverageLayer(slot,m){
+ const span=Math.min(slot.n,Math.floor(media[m].el.duration*24+1e-5))
  if(span<12)throw Error('Use at least half a second of footage.')
  const key={...base,X:50,Y:50,Size:100}
- const layer={id:uid(),kind:'video',m,text:'Cutaway · '+(slot.i+1),cover:true,start:slot.start,end:slot.start+span,ease:'Smooth',
+ return {id:uid(),kind:'video',m,text:'Cutaway · '+(slot.i+1),cover:true,start:slot.start,end:slot.start+span,ease:'Smooth',
   keys:[{...key,frame:0,Opacity:0},{...key,frame:4},{...key,frame:span-5,Size:104},{...key,frame:span-1,Size:104,Opacity:0}]}
+}
+function placeCoverage(slot,m){
+ const layer=coverageLayer(slot,m)
  checkpoint()
  p.layers=[layer,...layers()]
  refresh(slot.i)
+}
+
+function cutawayPrompt(c,i){
+ const supplied=String(c.broll||'').trim()
+ if(supplied)return supplied.slice(0,1200)
+ const subject=String(c.scene||c.title||'the main subject in its surroundings').trim().slice(0,180)
+ const camera=['Slow push toward','Side tracking view of','Close detail of','Wide establishing view of'][i%4]
+ const light=({Amber:'warm golden light',Frost:'cool daylight',Noir:'monochrome high contrast'})[c.look]||'natural light'
+ return camera+' '+subject+'. '+light+', realistic movement and stable framing. No captions, graphics or logos.'
+}
+async function cutawaySheet(project,slots){
+ const fingerprint=JSON.stringify([project.title,project.ratio,project.clips.map(c=>[c.m,c.offset,c.n,c.scene,c.title,c.broll,c.look])])
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fingerprint))
+ const code=Array.from(new Uint8Array(digest).slice(0,8),v=>v.toString(16).padStart(2,'0')).join('')
+ return {fps:24,ratio:project.ratio,shots:slots.map(s=>({
+  file:'cut-'+code+'-'+String(s.i+1).padStart(3,'0')+'.mp4',scene:s.i+1,startFrame:s.start,frames:s.n,
+  minimumSeconds:Math.ceil(s.n/24*1000)/1000,prompt:cutawayPrompt(project.clips[s.i],s.i)
+ }))}
+}
+function matchCutawayFiles(files,sheet,slots){
+ if(!files.length||files.length>24)throw Error('Select 1–24 MP4 files.')
+ const seen=new Set()
+ return files.map(file=>{
+  const name=file.name.toLowerCase()
+  const shot=sheet.shots.find(s=>s.file===name)
+  if(!shot||seen.has(name)||file.type!=='video/mp4')throw Error('Duplicate or unexpected MP4. Use names from this cut’s shot list.')
+  const slot=slots.find(s=>s.i+1===shot.scene&&s.start===shot.startFrame&&s.n===shot.frames)
+  if(!slot)throw Error('Shot changed. Download a fresh list.')
+  seen.add(name)
+  return {slot,file}
+ }).sort((a,b)=>a.slot.start-b.slot.start)
 }

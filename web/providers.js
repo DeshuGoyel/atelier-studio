@@ -28,10 +28,40 @@ $('videoQuick').onclick=async()=>{
  <textarea rows=3 maxlength=1200 id=genPrompt placeholder="Slow dolly across a sunlit courtyard, morning mist, natural light"></textarea>
  <label><input id=genSound type=checkbox> Generate audio</label>
  <label><input type=checkbox id=watchRender> Track this new job and place its MP4 on the selected uncovered scene when ready. Keep this dialog open.</label><p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate video</button>
+ <details id=batchPanel><summary>Offline B-roll · shot list and batch placement</summary>
+ <p>Download prompts and exact filenames for available scenes. Create the MP4s in any tool. Use the listed names and minimum lengths. Import up to 24 at once. One Undo removes the new layers. Imported files remain in the vault.</p>
+ <button id=saveSheet>Download shot list</button><input id=batchFiles type=file multiple accept="video/mp4"><button id=placeBatch>Place selected MP4s</button></details>
  <h3>Recent jobs on this device</h3><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
  <a target=_blank rel="noopener noreferrer" id=genLink hidden>Open result ↗</a>`+returnVideo)
  const slots=coverageSlots(p)
  importGenerated(slots)
+ const original=p,signature=JSON.stringify([cutSignature(p.clips),slots])
+ const panelNode=$('batchPanel')
+ const current=()=>panelNode.isConnected&&$('box').open&&p===original&&signature===JSON.stringify([cutSignature(p.clips),coverageSlots(p)])
+ if(!slots.length)panelNode.hidden=true
+ action('saveSheet',async()=>{
+  const sheet=await cutawaySheet(p,slots)
+  if(current())download(new Blob([JSON.stringify(sheet,null,2)],{type:'application/json'}),'ATELIER-shots.json')
+ })
+ action('placeBatch',async()=>{
+  const files=Array.from($('batchFiles').files)
+  const sheet=await cutawaySheet(original,slots)
+  const selected=matchCutawayFiles(files,sheet,slots)
+  const additions=[]
+  for(const {slot,file} of selected){
+   if(!current())return
+   report('Checking clip '+(additions.length+1)+' / '+selected.length)
+   const m=await localAsset(file)
+   if(!current())return
+   if(media[m].el.duration*24+1e-5<slot.n)throw Error('Scene '+(slot.i+1)+' needs a longer clip. Timeline unchanged.')
+   additions.push(coverageLayer(slot,m))
+  }
+  if(!current())return
+  checkpoint()
+  p.layers=[...additions,...layers()]
+  $('box').close()
+  refresh(selected[0].slot.i)
+ })
  const placement=$('placement'),prompt=$('genPrompt')
  for(const slot of slots)placement.add(new Option('Cover scene '+(slot.i+1)+' · '+(slot.n/24).toFixed(1)+'s','shot'+slot.i))
  if(slots.length){
@@ -41,10 +71,10 @@ $('videoQuick').onclick=async()=>{
   const selectShot=value=>{
    placement.value=value;choice.value=value
    const slot=slots.find(x=>value==='shot'+x.i)
-   if(slot)prompt.value=slot.prompt||'A cinematic detail shot illustrating '+(p.clips[slot.i].title||p.clips[slot.i].beat||'the scene')+', natural lighting, no text.'
+   if(slot)prompt.value=cutawayPrompt(p.clips[slot.i],slot.i)
   }
   choice.onchange=()=>selectShot(choice.value)
-  placement.onchange=()=>{choice.value=placement.value}
+  placement.onchange=()=>{if(placement.value.startsWith('shot'))selectShot(placement.value);else choice.value='end'}
   prompt.before(choice)
   const suggested=slots.find(s=>s.prompt)
   if(suggested)selectShot('shot'+suggested.i)

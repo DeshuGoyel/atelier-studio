@@ -676,3 +676,25 @@ test('local cutaways avoid primary trims and other cutaways, skip dark samples',
 test('local cutaways leave fully used media alone',()=>{
  assert.equal(env.spareCutaways([{m:0,n:120,offset:0}],[{m:0,frames:120,samples:[{time:2,light:90,score:90}]}]).length,0)
 })
+test('offline B-roll sheet matches out-of-order files and rejects stale cuts',async()=>{
+ const project={title:'City tour',ratio:'9:16',clips:[{m:1,offset:0,n:120,scene:'Metro station',look:'Amber'},{m:1,offset:120,n:96,broll:'Garden'}]}
+ const slots=env.coverageSlots(project)
+ const sheet=await env.cutawaySheet(project,slots)
+ assert.equal(sheet.shots.length,2)
+ assert.match(sheet.shots[0].prompt,/Metro station.*warm golden/)
+ assert.equal(sheet.shots[1].prompt,'Garden')
+ const files=sheet.shots.map(s=>({name:s.file,type:'video/mp4'})).reverse()
+ assert.deepEqual(Array.from(env.matchCutawayFiles(files,sheet,slots),x=>x.slot.i),[0,1])
+ assert.throws(()=>env.matchCutawayFiles([files[0],files[0]],sheet,slots))
+ assert.throws(()=>env.matchCutawayFiles(files,sheet,slots.slice(1)))
+ project.clips[0].offset=1
+ const revised=await env.cutawaySheet(project,slots)
+ assert.throws(()=>env.matchCutawayFiles(files,revised,slots))
+})
+test('batch coverage preparation does not mutate the timeline',()=>{
+ const before=JSON.stringify(env.p)
+ const layer=env.coverageLayer({i:1,start:54,n:32},0)
+ assert.equal(layer.end,86)
+ assert.ok(layer.cover)
+ assert.equal(JSON.stringify(env.p),before)
+})
