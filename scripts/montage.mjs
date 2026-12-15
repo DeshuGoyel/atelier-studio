@@ -1,0 +1,66 @@
+import {execFileSync} from 'node:child_process'
+import {readFileSync,writeFileSync,existsSync} from 'node:fs'
+import {basename,resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import vm from 'node:vm'
+
+const [file,seconds,...args]=process.argv.slice(2)
+const inputs=args.filter(x=>!x.startsWith('--')).map(x=>resolve(x))
+const target=Number(seconds)*24
+const blend=args.includes('--blend'),mix=!args.includes('--group'),mute=args.includes('--mute')
+if(!file?.endsWith('.mp4')||inputs.length<2||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--blend','--group','--mute','--slow','--landscape'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 clip2.mp4 [--group] [--slow] [--landscape] [--mute] [--blend]')
+const output=resolve(file),manifest=output+'.cuts.json'
+for(const f of [output,manifest,output+'.report.json',...blend?[output+'.blend']:[]])if(existsSync(f))throw Error('Choose a new output filename')
+if(new Set(inputs.map(x=>basename(x).toLowerCase())).size!==inputs.length)throw Error('Use unique source names')
+if(blend&&inputs.some(f=>resolve(manifest,'..',basename(f))!==f))throw Error('Keep footage beside the output for Blender.')
+const started=performance.now(),ctx={}
+vm.runInNewContext(readFileSync(new URL('../web/montage.js',import.meta.url),'utf8'),ctx)
+const run=(bin,args)=>execFileSync(bin,['-v','error',...args],{timeout:240000,maxBuffer:8000000})
+const probe=f=>JSON.parse(run('ffprobe',['-show_streams','-of','json',f])).streams
+const sources=inputs.map((input,m)=>{
+ const streams=probe(input),video=streams.find(s=>s.codec_type==='video')
+ const duration=Number(video?.duration),frames=Math.floor(duration*24+1e-5)
+ if(!Number.isFinite(duration)||duration<=0)throw Error('Cannot read the video duration of '+basename(input))
+ if(blend&&video.avg_frame_rate!=='24/1')throw Error('Blender mode requires 24 fps media')
+ return {m,frames,duration,audio:streams.some(s=>s.codec_type==='audio')}
+})
+ctx.reelBudgets(sources.map(x=>x.frames),target)
+for(const src of sources){
+ const count=Math.min(90,Math.max(3,Math.ceil(src.duration*3)))
+ const raw=run('ffmpeg',['-i',inputs[src.m],'-vf','fps='+count+'/'+src.duration+',scale=48:27','-pix_fmt','gray','-f','rawvideo','-'])
+ src.samples=[]
+ for(let k=0;k+1296<=raw.length;k+=1296){
+  const lum=raw.subarray(k,k+1296),mean=lum.reduce((a,b)=>a+b,0)/1296
+  const contrast=Math.sqrt(lum.reduce((a,b)=>a+(b-mean)**2,0)/1296)
+  const edges=lum.reduce((a,b,i)=>a+(i%48?Math.abs(b-lum[i-1]):0),0)/1296
+  src.samples.push({lum,time:(src.samples.length+.5)*src.duration/count,score:contrast+edges-.55*Math.abs(mean-120)})
+ }
+}
+const rows=ctx.reelPlan(sources,target,args.includes('--slow')?96:48,mix)
+const [w,h]=args.includes('--landscape')?[1280,720]:[720,1280]
+const filters=[],labels=[],video=[],sound=[]
+const audio=!mute&&sources.some(s=>s.audio)
+for(const [i,{m,start,offset,n}] of rows.entries()){
+ const row={src:basename(inputs[m]),start,offset,dur:n,stream:0}
+ video.push(row)
+ const span=n/24
+ filters.push('['+m+':v:0]fps=24,trim=start_frame='+offset+':end_frame='+(offset+n)+',setpts=PTS-STARTPTS,scale='+w+':'+h+':force_original_aspect_ratio=decrease:force_divisible_by=2,pad='+w+':'+h+':(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v'+i+']')
+ if(audio){
+  let a='anullsrc=r=48000:cl=stereo'
+  if(sources[m].audio){
+   sound.push(row)
+   a='['+m+':a:0]aresample=48000,aformat=channel_layouts=stereo,atrim=start_sample='+offset*2000+',asetpts=PTS-STARTPTS,apad'
+  }
+  filters.push(a+',atrim=end_sample='+n*2000+',afade=t=in:d=0.012,afade=t=out:st='+(span-.012)+':d=0.012[a'+i+']')
+ }
+ labels.push('[v'+i+']'+(audio?'[a'+i+']':''))
+}
+filters.push(labels.join('')+'concat=n='+rows.length+':v=1:a='+Number(audio)+'[v]'+(audio?'[a]':''))
+run('ffmpeg',['-n',...inputs.flatMap(f=>['-i',f]),'-filter_complex_threads','3','-filter_complex',filters.join(';'),'-map','[v]',...audio?['-map','[a]','-c:a','aac','-b:a','192k']:[],'-r','24','-fps_mode','cfr','-c:v','libx264','-preset','veryfast','-crf','18','-threads','5','-movflags','+faststart',output])
+const result=probe(output),v=result.find(s=>s.codec_type==='video'),a=result.find(s=>s.codec_type==='audio')
+if(v.width!==w||v.height!==h||Number(v.nb_frames)!==target||v.avg_frame_rate!=='24/1'||Math.abs(Number(v.duration)-target/24)>.001||audio&&(!a||Math.abs(Number(a.duration)-target/24)>.05))throw Error('Output verification failed')
+writeFileSync(manifest,JSON.stringify({version:'3',timebase:'24/1',resolution:[w,h],v:[video],a:[sound]},null,2),{flag:'wx'})
+if(blend)execFileSync('blender',['-b','--factory-startup','-t','2','--python-exit-code','1','--python',fileURLToPath(new URL('../web/atelier_blender.py',import.meta.url)),'--',manifest,output+'.blend'])
+const report={seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio,elapsed:(performance.now()-started)/1000}
+writeFileSync(output+'.report.json',JSON.stringify(report,null,2),{flag:'wx'})
+console.log(report)

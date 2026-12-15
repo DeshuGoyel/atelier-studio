@@ -215,3 +215,13 @@ With Node 24, FFmpeg and FFprobe, run the following from this repository.
     node scripts/highlights.mjs source.mp4 draft.mp4 15 --quiet --reference style.mp4 --brief "Warm highlights" --4k
 
 The CPU path fits the primary cut into 3840×2160 or 2160×3840 with padding as needed. It verifies the output frame count and dimensions. Upscaling does not restore lost source detail. The optional Blender manifest retains original source dimensions.
+
+## Multi-clip reel
+
+Choose Media Vault → Multi-clip reel after importing 2–24 videos. Order the files, choose a target of 1–120 seconds and keep at least half a second per selected source. Equal shares are redistributed when a clip runs out. The local scan ranks sampled detail, exposure and visual change. It does not understand sentence boundaries. Alternate sources or group them in source order. Optional reference video estimates pacing and colour. Apply styling locally or use a configured model after confirmation. Check individual trims and adjust start frames before replacing the primary track. Independent layers and music keep their existing timing. Undo restores the previous cut.
+
+An offline renderer uses the same allocation and selection functions. With Node 24, FFmpeg, FFprobe and optional Blender on PATH, run
+
+    node scripts/montage.mjs reel.mp4 15 first.mp4 second.mp4 third.mp4 --blend
+
+Optional flags include --group, --slow, --mute, --landscape and --blend. Default output is a 720×1280 H.264 cut at 24 fps. Blender requires 24 fps sources beside the output. Files need unique names. CLI sampling uses grayscale FFmpeg thumbnails and fits footage with padding. The browser samples RGB and may select different ranges. The CLI renders primary footage only. The sidecars provide a portable cut list and runtime report. Only use new output paths.

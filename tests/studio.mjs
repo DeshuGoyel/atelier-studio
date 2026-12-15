@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 const obj={},env={structuredClone,document:{createElement(){return {}}},crypto,init(){},window:{addEventListener(){}},location:{search:''},$:id=>obj[id]??={},media:[{name:'a.mp4',video:true,el:{duration:12}}],clip:m=>({m}),p:{clips:[{m:0,n:36,offset:12},{m:0,n:24,offset:48}]},begin:i=>i*36,cv:{width:1280,height:720}}
 vm.createContext(env)
-for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
+for(let name of ['motion','analysis','production','suite','production-hub','matte','team','providers','templates','director','story','montage'])vm.runInContext(readFileSync('web/'+name+'.js','utf8'),env)
 test('recipe validation and unsupported field',()=>{assert.throws(()=>env.validate('{"bad":"a"}'));assert.equal(env.validate('{"Push":1}').Push,1)})
 test('local command parsing',()=>assert.equal(env.interpret('warm film 2 sec').seconds,2))
 test('Bezier midpoint',()=>assert.ok(Math.abs(env.curve(.5,[.2,0,.8,1])-.5)<.001))
@@ -312,4 +312,35 @@ test('story samples unique groups spanning opening to closing for vision',()=>{
   const picks=env.storyIndices(n)
   assert.equal(new Set(picks).size,Math.min(12,n));assert.equal(picks[0],0);assert.equal(picks.at(-1),n-1)
  }
+})
+test('multi-clip reel redistributes unused time and rejects impossible requests',()=>{
+ assert.deepEqual(Array.from(env.reelBudgets([24,200,120],241)),[24,109,108])
+ assert.throws(()=>env.reelBudgets([24,48],73))
+ assert.throws(()=>env.reelBudgets([24,48],20))
+ assert.throws(()=>env.reelBudgets([24],24))
+})
+test('multiple sources alternate without reusing footage, even near full capacity',()=>{
+ for(const mix of [false,true])for(let target=36;target<=385;target++){
+  const sources=[24,161,200].map((frames,m)=>({m,frames,samples:Array.from({length:20},(_,i)=>({time:i*frames/480,score:i,lum:[i*2]}))}))
+  const rows=env.reelPlan(sources,target,48,mix)
+  let head=0
+  const ends=[0,0,0]
+  for(const r of rows){
+   assert.equal(r.start,head);assert.ok(r.offset>=ends[r.m]);assert.ok(r.n>0)
+   ends[r.m]=r.offset+r.n;assert.ok(ends[r.m]<=sources[r.m].frames);head+=r.n
+  }
+  assert.equal(head,target);assert.ok(ends.every(x=>x>0))
+  if(mix&&target===385)assert.deepEqual(Array.from(rows.slice(0,5),x=>x.m),[0,1,2,1,2])
+ }
+})
+test('multi-clip prefers a distinct exposure when sample quality ties',()=>{
+ const a={m:0,frames:120,samples:[{time:1,score:20,lum:[120]}]}
+ const b={m:1,frames:120,samples:[...a.samples,{time:4,score:20,lum:[170]}]}
+ assert.equal(env.reelPlan([a,b],48,48,true)[1].offset,84)
+ assert.throws(()=>env.reelPlan([a,a],48,48,true))
+})
+test('trim sliders constrain each source separately across interleaved shots',()=>{
+ const clips=[{m:0,offset:1,n:30},{m:1,offset:0,n:50},{m:0,offset:60,n:25},{m:0,offset:105,n:24}]
+ assert.deepEqual(structuredClone(env.trimLimits(clips,2,144)),{lo:31,hi:80})
+ assert.deepEqual(structuredClone(env.trimLimits(clips,1,90)),{lo:0,hi:40})
 })
