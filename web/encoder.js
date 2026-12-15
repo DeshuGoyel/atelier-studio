@@ -134,7 +134,10 @@ async function exactLocal(factor=1,started=null){
    const c=selected(),m=media[c.m]
    if(m.video){
     const pos=(c.offset+f-begin(index)+.25)/24
-    await once(m.el,'seeked',()=>m.el.currentTime=pos)
+    const repaint=m.el.onseeked
+    m.el.onseeked=null
+    try{await once(m.el,'seeked',()=>m.el.currentTime=pos)}
+    finally{m.el.onseeked=repaint}
    }
    if(!live())return
    await waitForOverlays()
@@ -150,8 +153,9 @@ async function exactLocal(factor=1,started=null){
   if(!live())return
   if(chunks.filter(c=>c.track===1).length!==frames||hasSound&&!chunks.some(c=>c.track===2))throw Error('Incomplete encoder output')
   const blob=muxLocal(chunks,w,h,frames*1000/24,hasSound)
-  const metrics=recordingMetrics(latestDirectorRun,p.clips,(performance.now()-began)/1000,blob.size,w,h,auditFilm(p,media).length,true)
-  Object.assign(metrics,{audioExpected:hasSound,encodedFrames:frames,mode:'WebCodecs'})
+  const timelineWarnings=auditFilm(p,media)
+  const metrics=recordingMetrics(latestDirectorRun,p.clips,(performance.now()-began)/1000,blob.size,w,h,timelineWarnings.length,true)
+  Object.assign(metrics,{timelineWarnings,audioExpected:hasSound,encodedFrames:frames,mode:'WebCodecs'})
   if(started!==null){
    metrics.automaticSeconds=(performance.now()-started)/1000
    metrics.withinMinute=metrics.automaticSeconds<=60

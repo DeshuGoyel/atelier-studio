@@ -67,7 +67,7 @@ function assemblyPanel(direct){
  <label><input type=checkbox id=assemblySilent> Mute original clips and keep project music</label>
  <p class=tip>Applying replaces the main track. Existing layers stay fixed. Undo restores the previous cut.</p>
  <div class=line><button id=assemblyScan class=accent>Build reel</button><button id=assemblyStop disabled>Stop scan</button><button id=assemblyApply disabled>Apply to timeline</button></div>
- ${direct?'<label><input type=checkbox id=autoRender> Build, apply and render WebM automatically · up to 60s at preview resolution</label><p class=tip>Skips trim review. The cut stays editable even if rendering fails. Undo restores the previous timeline. For silent footage select Mute original clips.</p>':''}
+ ${direct?'<label><input type=checkbox id=fitExisting> Trim unlocked layers to the cut and remove layers starting beyond it · Undo available</label><label><input type=checkbox id=autoRender> Build, apply and render WebM automatically · up to 60s at preview resolution</label><p class=tip>Skips trim review. The cut stays editable even if rendering fails. Undo restores the previous timeline. For silent footage select Mute original clips.</p>':''}
  <div id=assemblyReview></div>`)
  const box=$('box'),list=$('assemblyList'),apply=$('assemblyApply'),review=$('assemblyReview'),stop=$('assemblyStop'),model=$('assemblyModel')
  let rev=0,draft,vision=false,metrics
@@ -226,8 +226,9 @@ function assemblyPanel(direct){
      }
      review.append(details)
     }
-    const overlays=directorOverlays(draft,assets,layers())
-    extra={layers:[...overlays,...layers(),...directorTitle($('motionIntro').value,total)],foley:sound,duck:sound,cueMode:'cinema'}
+    const retained=$('fitExisting').checked?fitDirectorLayers(layers(),total):layers()
+    const overlays=directorOverlays(draft,assets,retained)
+    extra={layers:[...overlays,...retained,...directorTitle($('motionIntro').value,total)],foley:sound,duck:sound,cueMode:'cinema'}
     if(track)Object.assign(extra,{music:track.m,gain:18})
     const note=document.createElement('p')
     note.textContent=analyzed+' audio sources analyzed · '+overlays.length+' of '+assets.length+' B-roll clips placed · '+(sound?'Cinema sound on':'Sound cues off')+' · Check dialogue and story roles before export.'
@@ -303,6 +304,18 @@ function assemblyPanel(direct){
   latestDirectorRun=metrics
   if(coverage)$('videoQuick').click()
   if(remember)try{studioStorage.directorTaste=JSON.stringify([...history,settings].slice(-12))}catch{notice('Cut applied. Settings could not be saved.')}}}
+}
+
+function fitDirectorLayers(existing,total){
+ if(existing.some(l=>l.lock&&l.end>total))throw Error('A locked layer extends beyond this cut.')
+ return existing.filter(l=>l.start<total).map(l=>{
+  if(l.end<=total)return l
+  const last=total-l.start-1
+  const keys=l.keys.filter(k=>k.frame<=last)
+  if(l.keys.length&&keys.length<l.keys.length&&keys.at(-1)?.frame!==last)
+   keys.push({...sample(l,last),frame:last})
+  return {...l,end:total,keys}
+ })
 }
 
 function directorExportLimit(project,total,coverage,platform){
@@ -579,6 +592,11 @@ function showMetrics(report,blob,video){
  button.textContent='Download benchmark JSON'
  button.onclick=()=>download(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),'ATELIER-browser-benchmark.json')
  $('box').append(note,button)
+ if(report.timelineWarnings?.length){
+  const warnings=document.createElement('p')
+  warnings.textContent=report.timelineWarnings.join(' / ')
+  $('box').append(warnings)
+ }
  if(video&&blob?.size&&video.play){
   const verify=document.createElement('button')
   verify.textContent='Verify playback and audio · real time'
@@ -645,7 +663,7 @@ async function verifyRecording(blob,report,video,button){
   const q=video.getVideoPlaybackQuality?.()
   const check=checkPlayback(report,video.currentTime,q?.totalVideoFrames??null,q?.droppedVideoFrames??null,audioState)
   report.playback=check
-  report.verifiedWithinMinute=report.withinMinute===true&&check.warnings.length===0&&check.frames===check.expectedFrames&&check.dropped===0
+  report.verifiedWithinMinute=report.withinMinute===true&&report.issueCount===0&&check.warnings.length===0&&check.frames===check.expectedFrames&&check.dropped===0
   button.textContent=check.seconds.toFixed(2)+'s · '+(check.frames??'Unknown')+' playback frames · Audio '+audioState+' · '+(check.warnings.join(' / ')||'Checks passed')
  }catch{if(live())button.textContent='Playback check failed · retry'}
  finally{

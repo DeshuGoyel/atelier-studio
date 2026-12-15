@@ -584,3 +584,13 @@ test('queued close of progress dialog leaves new result playable',()=>{
  assert.equal(video.src,'')
  assert.equal(listeners.size,0)
 })
+test('Director trims animation at the last visible frame without mutating originals',()=>{
+ const l={start:10,end:31,keys:[0,20].map(frame=>({frame,X:frame,Y:0,Size:100,Opacity:100,Rotation:0}))}
+ const result=env.fitDirectorLayers([l,{start:25,end:60}],21)
+ assert.equal(result.length,1)
+ assert.equal(result[0].end,21)
+ assert.equal(result[0].keys.at(-1).frame,10)
+ assert.equal(result[0].keys.at(-1).X,10)
+ assert.equal(l.keys.at(-1).frame,20)
+ assert.throws(()=>env.fitDirectorLayers([{...l,lock:true}],21),/locked/)
+})
