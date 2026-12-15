@@ -23,26 +23,37 @@
   }
   return [x,y,angle,size];
  }
- for(var i=comp.numLayers;i>=1;i--){
-  var layer=comp.layer(i);
+ var visited=0;
+ function visit(scene,offset,lo,hi,parents){
+ for(var i=scene.numLayers;i>=1;i--){
+  if(++visited>1000)throw Error('Split the project into smaller compositions.');
+  var layer=scene.layer(i);
   if(!layer.enabled)continue;
   if(layer.threeDLayer||layer.nullLayer){skipped++;continue;}
   if(layer instanceof AVLayer && (layer.property('ADBE Effect Parade').numProperties||layer.property('ADBE Mask Parade').numProperties))flatten++;
+  var start=Math.max(lo,Math.round((offset+layer.inPoint)*fps)),end=Math.min(hi,Math.round((offset+layer.outPoint)*fps));
+  if(start>=end)continue;
+  if(layer instanceof AVLayer && layer.source instanceof CompItem){
+   if(parents.length>=8||layer.timeRemapEnabled||layer.stretch!==100||layer.collapseTransformation){skipped++;continue;}
+   var origin=offset+layer.startTime;
+   var lower=Math.max(start,Math.round(origin*fps)),upper=Math.min(end,Math.round((origin+layer.source.duration)*fps));
+   if(lower<upper)visit(layer.source,origin,lower,upper,parents.concat([{layer:layer,offset:offset}]));
+   continue;
+  }
   var isText=layer instanceof TextLayer;
   if(!isText&&(!(layer instanceof AVLayer)||!layer.source||!(layer.source instanceof FootageItem)||!layer.source.file||!layer.hasVideo||layer.timeRemapEnabled||layer.stretch!==100)){skipped++;continue;}
   var kind=isText?'text':layer.source.mainSource.isStill?'image':'video';
-  var start=Math.max(0,Math.round(layer.inPoint*fps)),end=Math.round(Math.min(comp.duration,layer.outPoint)*fps);
-  if(start>=end)continue;
+
   var pending=[],unsupported=false;
   var textProp=isText?layer.property('ADBE Text Properties').property('ADBE Text Document'):null;
   if(end-start>2880){skipped++;continue;}
   var tr=layer.property('ADBE Transform Group'),first=start,keys=[],signature=null;
   var flushSegment=function(until){
-  pending.push('{"kind":'+quote(kind)+',"sourceIn":'+Math.max(0,Math.round(first-layer.startTime*fps))+',"start":'+first+',"end":'+until+',"font":'+quote(font)+',"color":"#'+hex(fill[0])+hex(fill[1])+hex(fill[2])+'","text":'+quote(doc.text)+',"keys":['+keys.join(',')+']}');
+  pending.push('{"kind":'+quote(kind)+',"sourceIn":'+Math.max(0,Math.round(first-(offset+layer.startTime)*fps))+',"start":'+first+',"end":'+until+',"font":'+quote(font)+',"color":"#'+hex(fill[0])+hex(fill[1])+hex(fill[2])+'","text":'+quote(doc.text)+',"keys":['+keys.join(',')+']}');
   };
   var doc,factor,fill,font;
   for(var f=start;f<end;f++){
-   var time=f/fps;
+   var time=f/fps-offset;
    var current=isText?textProp.valueAtTime(time,false):{text:File.decode(layer.source.file.name),font:'Arial',fontSize:1,applyFill:false};
    var rgb=current.applyFill?current.fillColor:[1,1,1];
    var sig=quote(current.text)+'|'+current.font+'|'+current.fontSize+'|'+rgb.join(',');
@@ -57,6 +68,14 @@
    var point=world(layer,time,[rect.left+rect.width/2,rect.top+rect.height/2]);
    if(!point){unsupported=true;break;}
    var alpha=tr.property('ADBE Opacity').valueAtTime(time,false);
+   for(var j=parents.length-1;j>=0;j--){
+    var group=parents[j],groupTime=f/fps-group.offset;
+    var mapped=world(group.layer,groupTime,point);
+    if(!mapped){unsupported=true;break;}
+    point=[mapped[0],mapped[1],point[2]+mapped[2],point[3]*mapped[3]/100];
+    alpha*=group.layer.property('ADBE Transform Group').property('ADBE Opacity').valueAtTime(groupTime,false)/100;
+   }
+   if(unsupported)break;
    keys.push('{"frame":'+(f-first)+',"X":'+point[0]*100/comp.width+',"Y":'+point[1]*100/comp.height+',"Rotation":'+point[2]+',"Opacity":'+alpha+',"Size":'+point[3]*factor+'}');
   }
   if(unsupported){skipped++;continue;}
@@ -64,6 +83,8 @@
   if(rows.length+pending.length>100){skipped++;continue;}
   rows=rows.concat(pending);
  }
+ }
+ visit(comp,0,0,Math.round(comp.duration*fps),[]);
  if(!rows.length){alert('No supported 2D layers.');return;}
  var payload='{"format":"atelier-ae-1","skipped":'+skipped+',"flatten":'+flatten+',"layers":['+rows.join(',')+']}';
  if(payload.length>3999000||encodeURIComponent(payload).replace(/%[0-9A-F]{2}/gi,'x').length>3999000){

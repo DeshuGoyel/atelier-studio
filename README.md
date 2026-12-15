@@ -333,3 +333,9 @@ In Blender export, enable Rack focus with an opening title or shot titles. It en
 The encoder checks the last video presentation timestamp, frame rate, dimensions, video codec, audio stream count and AAC sample rate before delivering MP4. Run python3 tests/encoding_test.py on a CPU host for queue integration checks. Redeploy the separate encoder container to apply changes there.
 
 Billing redirects accept standard HTTPS checkout.stripe.com and billing.stripe.com destinations only. Custom billing domains need explicit support. No live activation is implied by passing mocked tests.
+
+### Editable After Effects precompositions
+
+Run the latest Atelier.jsx in After Effects on a licensed composition. The exporter visits normal-speed 2D precomps up to eight levels deep and 1,000 layer visits. It clips child ranges to visible parent intervals and samples nested position, uniform scale, rotation and opacity at 24 fps. Reused compositions become separate editable layers. Import uniquely named footage before loading the JSON. The existing 100 output layer and 4 MB limits still apply.
+
+Use the full Adobe render for exact precomp edge clipping, overlapping translucent groups, mattes, effects and plugin output. Group opacity is approximated per child. Collapsed, time-remapped and stretched precomps are skipped. The web editor does not parse binary AEP files.

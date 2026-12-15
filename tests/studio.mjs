@@ -619,6 +619,19 @@ test('Adobe bridge samples parent scale and rotation and splits source text',()=
  const [a,b]=saved.layers
  assert.deepEqual([a.start,a.end,b.start,b.end,b.text,b.keys[0].frame],[0,12,12,24,'Two',0])
  assert.deepEqual([a.keys[0].X,a.keys[0].Y,a.keys[0].Rotation,a.keys[0].Opacity],[50,20,90,85])
+ const child=Object.assign(new CompItem(),{numLayers:1,duration:1,layer:()=>layer})
+ const group=Object.assign(new AVLayer(),node(10,50,0),{enabled:true,source:child,inPoint:.375,outPoint:1,startTime:.25,stretch:100})
+ comp.layer=()=>group
+ run()
+ const [first,second]=saved.layers
+ assert.deepEqual([first.start,first.end,second.start,second.end,second.text],[9,18,18,24,'Two'])
+ assert.deepEqual([first.keys[0].X,first.keys[0].Y,first.keys[0].Rotation,first.keys[0].Opacity],[35,10,90,72.25])
+ group.timeRemapEnabled=true
+ assert.throws(run,/No supported/)
+ group.timeRemapEnabled=false
+ group.source=comp
+ assert.throws(run,/No supported/)
+ comp.layer=()=>layer
  layer.parent.threeDLayer=true
  assert.throws(run,/No supported/)
 })
