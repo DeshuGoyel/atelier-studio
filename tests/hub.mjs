@@ -326,3 +326,14 @@ test('service checks distinguish GPU and CPU and never create a payment',async()
   assert.match(r.encoder,/CPU/);assert.match(r.billing,/Test recurring/)
  }finally{global.fetch=old}
 })
+test('director vision accepts scene metadata and rejects invalid tone or long prompts',async()=>{
+ const old=global.fetch
+ try{
+  const shot={index:0,seconds:2,scene:'Courtyard',tone:'gentle',broll:'Trees at sunset'}
+  global.fetch=async()=>Response.json({output:[{content:[{type:'output_text',text:JSON.stringify({shots:[shot]})}]}]})
+  const run=()=>post('vision',{arc:'Chronological documentary',prompt:'tour',pictures:['data:image/jpeg;base64,YQ==']},{OPENAI_API_KEY:'mock'})
+  assert.deepEqual((await (await run()).json()).shots[0],shot)
+  shot.tone='bad';assert.equal((await run()).status,400)
+  shot.tone='neutral';shot.broll='a'.repeat(301);assert.equal((await run()).status,400)
+ }finally{global.fetch=old}
+})

@@ -55,11 +55,11 @@ if(typeof document!=='undefined'){
 function assemblyPanel(direct){
  let extra={}
 
- panel(direct?'AI Director · v2':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
+ panel(direct?'AI Director · v3':'Director · Multi-clip reel',`${direct?'<p>Choose main footage below. Mark optional B-roll separately. Local mode scores motion and image quality, then assigns story roles by position. Vision can interpret selected shots with your approval.</p><div class=line><select aria-label="Story arc" id=arcMode><option value=story>Documentary</option><option value=tour>Property tour</option><option value=demo>Product demo</option></select><label><input type=checkbox id=arcSound checked> Cinematic cues and music ducking under speech captions</label></div><label><input type=checkbox id=quietDirector checked> Prefer quieter edit points · local audio analysis for files up to 80 MB and ten minutes</label>':''}<p class=tip>Select videos in the vault and arrange their order. Each gets equal time where possible. Short sources give unused time to longer ones. Visual scoring favours detail, exposure and variety. Review dialogue at cuts.</p>
  <div id=assemblyList></div>
  <div class=line><label>Seconds <input id=assemblyTime type=number min=1 max=120 value=15></label><select id=assemblyPace aria-label="Shot length"><option value=48>Fast · 2s</option><option value=96>Story · 4s</option><option value=144>Slow · 6s</option></select>
  <select id=assemblyOrder aria-label="Order"><option value=mix>Alternate sources</option><option value=group>Group by source</option></select></div>
- ${direct?'<label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
+ ${direct?'<label>First cut <select id=cutPick><option>Recommended</option><option>Balanced</option><option>Punchy</option><option>Slow build</option></select></label><p class=tip>Local ranking considers detail, pacing, repetition and subtitle boundaries. Only the chosen cut goes to your selected model.</p><label>Mood & effects <select id=directorMood><option value=clean>Clean · no VFX</option><option value=warm>Warm · dust</option><option value=energy>Energetic · prism</option><option value=drama>Dramatic · film</option></select></label><label><input type=checkbox id=matchTrack> Choose from imported audio by dynamics and duration · replaces music at 18% volume</label><label>Optional source SRT · one main video · match words from brief <input type=file accept=".srt" id=arcSubs></label><label><input type=checkbox checked id=arcFix> Review and refine trims for exposure, detail and complete cues</label>':''}
  <input id=assemblyBrief placeholder="Warm, cinematic, no bars" maxlength=500>
  <label>Reference pace & colour · optional <input type=file id=assemblyRef accept="video/*"></label>
  <select id=assemblyModel aria-label="Styling"><option value=local>Local styling</option><option value=smart>Auto · vision if available</option></select>
@@ -136,8 +136,8 @@ function assemblyPanel(direct){
     x.samples=await videoSamples(src.file,Math.min(90,Math.max(3,Math.ceil(src.el.duration*3))),src.el.duration,(j,n)=>progress('Video '+(i+1)+' / '+items.length+' · sample '+j+' / '+n))
    }
    if(!live())return
-   const rows=(direct?directedRows:reelPlan)(items,total,reference?.style.seconds?Math.round(reference.style.seconds*24):pace,mix)
-   const refined=direct&&reviewTrims(rows,items,cues,brief,$('arcFix').checked)
+   const targetPace=reference?.style.seconds?Math.round(reference.style.seconds*24):pace
+   const options=direct?cutOptions(items,total,targetPace,mix,cues,brief,$('arcFix').checked):[{rows:reelPlan(items,total,targetPace,mix)}]
    let analyzed=0
    if(direct&&!cues.length&&!silent&&$('quietDirector').checked){
     for(const source of items){
@@ -147,11 +147,14 @@ function assemblyPanel(direct){
      let decoded
      try{decoded=await new OfflineAudioContext(1,1,16000).decodeAudioData(await file.arrayBuffer())}catch{continue}
      if(!live())return
-     quietInPoints(rows,source,decoded.getChannelData(0))
+     for(const option of options)quietInPoints(option.rows,source,decoded.getChannelData(0))
      analyzed++
     }
    }
    if(!live())return
+   if(direct)rankCuts(options,items,targetPace,cues,brief)
+   const chosen=direct&&options.find(x=>x.names.includes($('cutPick').value))||options[0]
+   const {rows,refined}=chosen
    const clips=rows.map(({m,n,offset})=>({...clip(m),n,offset,Volume:silent?0:100,Push:0}))
    const route=reelRoute(model.value,clips.length,vision)
    if(route!=='local'&&clips.length>100)throw Error('Use a slower pace or local styling for more than 100 shots.')
@@ -160,7 +163,21 @@ function assemblyPanel(direct){
    if(!live())return
    draft=finishReel(direct?directArc(clips,mode):clips,steps,reference,'None')
    if(direct){
-    draft=moodEffects(draft,mood)
+    draft=moodEffects(draft,mood).map(c=>sceneDirection(c,mood))
+    const summary=document.createElement('p')
+    summary.textContent='Selected · '+chosen.name+' | Local comparison · '+options.map(x=>x.names.join('/')+' '+x.score+' pts / '+x.rows.length+' shots / '+x.audit.similar+' similar pairs').join(' · ')+(options.length<3?' · Identical drafts combined.':'')
+    review.append(summary)
+    for(const option of options){
+     const details=document.createElement('details'),title=document.createElement('summary')
+     title.textContent=option.name+' · source trims'
+     details.append(title)
+     for(const c of option.rows){
+      const line=document.createElement('div')
+      line.textContent=media[c.m].name+' · '+(c.offset/24).toFixed(2)+'–'+((c.offset+c.n)/24).toFixed(2)+'s'
+      details.append(line)
+     }
+     review.append(details)
+    }
     const overlays=directorOverlays(draft,assets,layers())
     extra={layers:[...overlays,...layers()],foley:sound,duck:sound,cueMode:'cinema'}
     if(track)Object.assign(extra,{music:track.m,gain:18})
@@ -187,7 +204,7 @@ function assemblyPanel(direct){
      const {slider,label}=controls[i]
      const {lo,hi}=trimLimits(draft,i,Math.floor(media[c.m].el.duration*24))
      slider.min=lo;slider.max=hi;slider.value=c.offset;slider.disabled=lo===hi
-     label.textContent=(i+1)+' · '+(direct?c.beat+' · '+c.fx+' · '+c.transition+' · ':'')+media[c.m].name+' · '+(c.offset/24).toFixed(2)+'–'+((c.offset+c.n)/24).toFixed(2)+'s · '+c.look
+     label.textContent=(i+1)+' · '+(direct?c.beat+' · '+(c.scene?c.scene+' · ':'')+(c.cue?c.cue+' · ':'')+c.fx+' · '+c.transition+' · ':'')+media[c.m].name+' · '+(c.offset/24).toFixed(2)+'–'+((c.offset+c.n)/24).toFixed(2)+'s · '+c.look
     }
    }
    for(const [i,c] of draft.entries()){
@@ -343,4 +360,46 @@ async function directorMusic(mood,seconds,progress){
   }catch{continue}
  }
  return best
+}
+
+function cutOptions(items,total,pace,mix,cues,brief,repair){
+ const options=[]
+ for(const [name,factor] of [['Balanced',1],['Punchy',.6],['Slow build',1.6]]){
+  const rows=directedRows(items,total,Math.max(12,Math.round(pace*factor)),mix)
+  const refined=reviewTrims(rows,items,cues,brief,repair)
+  options.push({name,rows,refined})
+ }
+ return options
+}
+function rankCuts(options,items,pace,cues,brief){
+ const unique=new Map()
+ for(const option of options){
+  const {rows}=option
+  const signature=JSON.stringify(rows)
+  if(unique.has(signature)){unique.get(signature).names.push(option.name);continue}
+  option.names=[option.name]
+  unique.set(signature,option)
+  const q=reviewTrims(rows,items,cues,brief,false)
+  let last,similar=0,quality=0,duration=0
+  for(const c of rows){
+   const src=items.find(x=>x.m===c.m)
+   const mid=(c.offset+c.n/2)/24
+   const sample=src.samples.reduce((a,b)=>Math.abs(a.time-mid)<=Math.abs(b.time-mid)?a:b)
+   quality+=Math.max(0,Math.min(1,(sample.score+15)/90))*c.n
+   duration+=c.n
+   if(last?.length&&sample.lum?.length===last.length&&last.reduce((n,x,k)=>n+Math.abs(x-sample.lum[k]),0)/last.length<10)similar++
+   last=sample.lum
+  }
+  const fit=Math.min(1,Math.abs(duration/rows.length-pace)/pace)
+  option.audit={...q,similar}
+  option.score=Math.round(40*quality/duration+25*(1-fit)+20*(1-similar/Math.max(1,rows.length-1))+15*(1-q.dark/rows.length)+Math.min(10,q.hits*2)-Math.min(30,q.partial*5))
+ }
+ options.splice(0,options.length,...unique.values())
+ return options.sort((a,b)=>b.score-a.score)
+}
+function sceneDirection(clip,mood){
+ const tone=clip.tone||({warm:'gentle',energy:'driving',drama:'tense'}[mood])
+ if(!tone)return clip
+ const cue={gentle:'swell',driving:'hit',tense:'rise',neutral:'natural'}[tone]
+ return {...clip,tone,cue}
 }

@@ -130,15 +130,15 @@ $('storyBuilder').onclick=()=>{
  use.onclick=()=>{checkpoint();Object.assign(p,next);t=0;$('box').close();refresh(0)}
 }
 function cinemaCue(shot,rate){
- const sweep=['Slide','Fade'].includes(shot.transition)
+ const sweep=shot.cue==='swell'||shot.cue==='rise'||(shot.cue!=='hit'&&['Slide','Fade'].includes(shot.transition))
  const length=Math.min(shot.n/24,sweep?.45:.32),out=new Float32Array(Math.ceil(length*rate))
- const gain=shot.speech?.045:.12
+ const gain=(shot.speech?.045:.12)*(shot.cue==='swell'?.55:1)
  let seed=4301,low=0,phase=0
  for(let i=0;i<out.length;i++){
   const u=i/Math.max(1,out.length-1)
   seed=(Math.imul(seed,1664525)+1013904223)>>>0
   low+=(seed/2147483648-1-low)*(.04+.33*u)
-  phase+=2*Math.PI*(sweep?170+410*u:48+142*Math.exp(-12*u))/rate
+  phase+=2*Math.PI*(sweep?(shot.cue==='rise'?100+760*u*u:170+410*u):48+142*Math.exp(-12*u))/rate
   const env=sweep?Math.sin(Math.PI*u)**2:Math.min(1,u*60)*Math.exp(-5*u)*(1-u)
   out[i]=gain*env*(sweep?low+.18*Math.sin(phase):.86*Math.sin(phase)+.1*low)
  }

@@ -170,7 +170,7 @@ function visionPanel(reference){
    report(draft.font+' · '+draft.color+' · '+draft.keys.length+' motion keys')
   }else{
    const order=result.shots.map(s=>p.clips[s.index])
-   draft=sequencePlan(result.shots.map(({index,beat,...fields})=>fields),order)
+   draft=sequencePlan(result.shots.map(({index,beat,scene,tone,broll,...fields})=>fields),order)
    report(draft.map((c,i)=>(result.shots[i].beat||'Shot '+(i+1))+' · '+media[c.m].name+' · '+(c.n/24).toFixed(2)+'s · '+c.look).join('\n'))
   }
   accept.disabled=false

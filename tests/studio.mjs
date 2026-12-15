@@ -442,3 +442,17 @@ test('mood accents preserve offsets and duration',()=>{
  assert.equal(out[1].fx,'Prism');assert.equal(out[1].offset,48);assert.equal(out[1].n,48)
  assert.equal(env.moodEffects(shots,'warm')[2].transition,'Fade')
 })
+test('v3 compares distinct edits and merges identical trims',()=>{
+ const src=[{m:0,frames:960,samples:Array.from({length:80},(_,i)=>({time:i/2,score:40,light:100,lum:[i*2]}))}]
+ const ranked=env.rankCuts(env.cutOptions(src,360,72,false,[],'',false),src,72,[],'')
+ assert.equal(ranked.length,3)
+ assert.ok(ranked.every((x,i)=>x.rows.reduce((n,c)=>n+c.n,0)===360&&(!i||ranked[i-1].score>=x.score)))
+ const same=env.rankCuts(env.cutOptions(src,24,96,false,[],'',false),src,96,[],'')
+ assert.equal(same.length,1);assert.ok(same[0].names.includes('Slow build'))
+})
+test('v3 scene tone selects a different sound envelope',()=>{
+ const a=env.sceneDirection({n:48,tone:'gentle'},'energy')
+ const b=env.sceneDirection({n:48,tone:'tense'},'energy')
+ assert.equal(a.cue,'swell');assert.equal(b.cue,'rise')
+ assert.notEqual(env.cinemaCue(a,16000)[1500],env.cinemaCue(b,16000)[1500])
+})

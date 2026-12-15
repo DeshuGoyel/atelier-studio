@@ -368,7 +368,7 @@ async function styleReel(clips,route,brief,live){
  }
  if(!live())throw Error('Draft changed.')
  const result=await postJSON('vision',{pictures,reference:false,prompt:brief,arc:'Chronological documentary'})
- return result.shots.map(({index,beat,...style})=>{if(beat)clips[index].beat=beat;return style})
+ return result.shots.map(({index,beat,scene,tone,broll,...style})=>{for(const [key,value] of Object.entries({beat,scene,tone,broll}))if(value)clips[index][key]=value;return style})
 }
 
 function blenderManifest(data,clips){
