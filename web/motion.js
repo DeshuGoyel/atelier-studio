@@ -36,7 +36,13 @@ function drawLayers(){pauseLayers()
    ctx.filter='brightness('+(l.brightness??100)+'%) saturate('+(l.saturation??100)+'%) contrast('+(l.contrast??100)+'%)'
    ctx.drawImage(cv,0,0);ctx.restore();continue
   }
-  ctx.save();ctx.translate(w*a.X/100,h*a.Y/100);ctx.rotate(a.Rotation*Math.PI/180);ctx.globalAlpha=a.Opacity/100;ctx.scale(a.Size/100,a.Size/100)
+  ctx.save()
+  if(l.kind==='text'&&l.matte?.length){
+   drawMatte(ctx,matteAt(l.matte,t-l.start),0,0,w,h)
+   ctx.rect(0,0,w,h)
+   ctx.clip('evenodd')
+  }
+  ctx.translate(w*a.X/100,h*a.Y/100);ctx.rotate(a.Rotation*Math.PI/180);ctx.globalAlpha=a.Opacity/100;ctx.scale(a.Size/100,a.Size/100)
   let texture=l.kind==='video'?overlayPlayer(l):media[l.m]?.el
   if(l.kind==='video'&&!texture){ctx.restore();continue}
   if(l.kind!=='text'){
@@ -129,6 +135,10 @@ function layerInspector(){
    append('<label>'+k+'<input type=range min=0 max=200 id="adjust'+k+'"></label>')
    const slider=$('adjust'+k);slider.value=l[k]??100;slider.onchange=()=>change(()=>l[k]=+slider.value)
   }
+ }
+ if(l.kind==='text'){
+  append('<button id=hideText>Animate foreground mask</button><small>Hide text inside a screen-space polygon. Save keys as the subject moves.</small>')
+  $('hideText').onclick=()=>mattePanel(l)
  }
  if(l.kind==='image'||l.kind==='video'){
   append('<button id=shapeTool>Animate polygon mask</button><label><input type=checkbox id=oval> Oval mask</label><label>Green screen · 0 off<input type=range id=green min=0 max=200></label>')

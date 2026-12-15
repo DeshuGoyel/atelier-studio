@@ -398,7 +398,9 @@ function blenderMotion(layer,total){
    throw Error('Check text layer transform limits before exporting.')
   return values
  })
- return {start,text,frames}
+ const result={start,text,frames}
+ if(layer.matte?.length)result.occlusion=frames.map((_,i)=>matteAt(layer.matte,i))
+ return result
 }
 function blenderManifest(data,clips){
  const rows=data.v[0].map((row,i)=>({...row,volume:(clips[i].Volume??100)/100}))

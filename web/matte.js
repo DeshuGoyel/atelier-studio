@@ -18,12 +18,14 @@ function drawMatte(g,points,x,y,w,h){
 }
 function mattePanel(layer){
  if(layer.lock||t<layer.start||t>=layer.end)return notice('Move the playhead inside the unlocked layer.')
- const frame=t-layer.start,m=media[layer.m],texture=layer.kind==='video'?overlayPlayer(layer):m.el
+ const foreground=layer.kind==='text'
+ const frame=t-layer.start,m=foreground?cv:media[layer.m],texture=foreground?cv:layer.kind==='video'?overlayPlayer(layer):m.el
  if(!texture)return notice('Wait for the media to load.')
- panel('Polygon mask','<p>Drag points on the source. Save at several playhead positions to animate. Existing masks keep the same number of points.</p><canvas id=shapeView width=640 style="width:100%;max-height:48vh;touch-action:none"></canvas><div class=line><button id=shapeMore>Insert point</button><button class=accent id=shapeSave>Save mask key</button><button id=shapeDelete>Remove this key</button></div>')
+ panel(foreground?'Foreground mask':'Polygon mask','<p>'+(foreground?'Outline the foreground to hide the lettering behind it.':'Drag points on the source.')+' Save at several playhead positions to animate. Existing masks keep the same number of points.</p><canvas id=shapeView width=640 style="width:100%;max-height:48vh;touch-action:none"></canvas><div class=line><button id=shapeMore>Insert point</button><button class=accent id=shapeSave>Save mask key</button><button id=shapeDelete>Remove this key</button></div>')
  const view=$('shapeView'),g=view.getContext('2d'),keys=layer.matte||[]
  const points=structuredClone(matteAt(keys,frame)||[[.15,.15],[.85,.15],[.85,.85],[.15,.85]])
- view.height=Math.max(100,Math.min(1100,Math.round(640*m.h/m.w)))
+ view.height=Math.max(100,Math.min(1100,Math.round(foreground?640*cv.height/cv.width:640*m.h/m.w)))
+ if(foreground)view.style.width='min(100%, '+Math.round(48*cv.width/cv.height)+'vh)'
  const {width:w,height:h}=view
  let selected=0
  function draw(){

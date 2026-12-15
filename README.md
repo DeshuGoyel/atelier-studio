@@ -349,3 +349,9 @@ Run the Blender checks with `blender -b --factory-startup --python-exit-code 1 -
 ### Tracked lettering in Blender
 
 Place a text layer inside one video shot and use Track from layer centre, or animate the layer manually. In Blender export, select that text layer and download both the cuts and current importer. One visible text layer up to 50 characters and 120 seconds can be converted. Channel 4 holds editable 3D lettering with position, relative scale, rotation and opacity keyed at 24 fps. The start frame follows the timeline. The title uses a fixed camera and the selected finish. Enable the 3D backing for better contrast. Font fit and colour can differ from the web preview. Tracking is screen-space only and does not solve camera depth or occlusion.
+
+### Foreground masks on text
+
+Select an unlocked text layer, move the playhead inside its range and choose Animate foreground mask. Drag the outline around the foreground subject. Add vertices before saving the first key. Save more keys as the subject moves. ATELIER interpolates matching vertices in screen space and hides the lettering inside the outline. Avoid crossing edges.
+
+The Blender tracked title export includes the contour as an animated Cycles holdout. Re-download the importer for this feature. The holdout also hides the title backing and disables motion blur for the masked title scene. This workflow needs a hand-drawn outline and does not estimate scene depth.

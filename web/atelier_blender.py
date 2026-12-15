@@ -169,6 +169,40 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
             strip.blend_alpha=value
             strip.keyframe_insert(data_path='blend_alpha',frame=start+frame-1)
 
+    return title
+
+def foreground_mask(scene,polygons,frames,w,h):
+    from math import radians,sin,cos
+    if not isinstance(polygons,list) or len(polygons)!=len(frames):
+        raise ValueError('Expected one foreground polygon per frame')
+    mesh=bpy.data.meshes.new('Foreground contour')
+    count=0
+    for frame,(polygon,(x,y,size,rotation,_)) in enumerate(zip(polygons,frames),1):
+        if not isinstance(polygon,list) or not 3<=len(polygon)<=32 or (count and len(polygon)!=count):
+            raise ValueError('Inconsistent foreground vertices')
+        count=len(polygon)
+        if frame==1:
+            mesh.from_pydata([(0,0,0)]*count,[],[tuple(range(count))])
+            obj=bpy.data.objects.new('Foreground holdout',mesh)
+            scene.collection.objects.link(obj)
+            obj.is_holdout=True
+            obj.visible_shadow=False
+            obj.visible_diffuse=False
+            obj.visible_glossy=False
+            obj.location.z=2
+        # Undo the strip transform before mapping pixels into the orthographic camera.
+        angle=radians(rotation)
+        factor=scene.camera.data.ortho_scale/max(w,h)*100/size
+        for vertex,point in zip(mesh.vertices,polygon):
+            if not isinstance(point,list) or len(point)!=2 or not all(type(v) in (float,int) and 0<=v<=1 for v in point):
+                raise ValueError('Invalid foreground coordinates')
+            dx,dy=(point[0]-x/100)*w,(y/100-point[1])*h
+            vertex.co=((dx*cos(angle)-dy*sin(angle))*factor,(dx*sin(angle)+dy*cos(angle))*factor,0)
+            vertex.keyframe_insert(data_path='co',frame=frame)
+    mesh.update()
+    scene.render.use_motion_blur=False
+    scene.frame_set(1)
+
 def tracked_title(strips,item,w,h,total,finish,depth=False):
     first=item.get('start')
     frames=item.get('frames')
@@ -178,7 +212,9 @@ def tracked_title(strips,item,w,h,total,finish,depth=False):
     for row in frames:
         if not isinstance(row,list) or len(row)!=5 or any(type(v) not in (float,int) or not lo<=v<=hi for v,(lo,hi) in zip(row,bounds)):
             raise ValueError('Invalid tracked title transform')
-    opening_title(strips,item['text'],w,h,len(frames),start=first+1,label='Tracked title',finish=finish,motion=frames,depth=depth)
+    scene=opening_title(strips,item['text'],w,h,len(frames),start=first+1,label='Tracked title',finish=finish,motion=frames,depth=depth)
+    if 'occlusion' in item:
+        foreground_mask(scene,item['occlusion'],frames,w,h)
 
 def build(manifest, output):
     root = manifest.parent.resolve()

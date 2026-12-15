@@ -790,3 +790,14 @@ test('Blender tracked title bakes local frames without changing the text layer',
  assert.throws(()=>env.blenderMotion(layer,11))
  assert.throws(()=>env.blenderMotion({...layer,mute:true},12))
 })
+
+test('Tracked lettering exports foreground polygons independently of title movement',()=>{
+ const key={frame:0,X:10,Y:50,Rotation:0,Opacity:100,Size:100}
+ const layer={kind:'text',text:'Home',start:10,end:13,keys:[key,{...key,frame:2,X:50}]}
+ assert.equal(env.blenderMotion(layer,13).occlusion,undefined)
+ layer.matte=[{frame:0,points:[[0,0],[1,0],[1,1]]},{frame:2,points:[[.5,.5],[1,0],[1,1]]}]
+ const result=env.blenderMotion(layer,13)
+ assert.equal(result.frames[1][0],30)
+ assert.deepEqual([...result.occlusion[1][0]],[.25,.25])
+ assert.equal(result.occlusion.length,3)
+})

@@ -45,3 +45,19 @@ except ValueError:
 else:
     raise AssertionError('Out of range position accepted')
 print('Tracked title checks passed')
+foreground=bridge['foreground_mask']
+motion=bpy.data.scenes['ATELIER • Tracked title']
+points=[[.5,0],[1,0],[1,1],[.5,1]]
+frames=[[50,50,100,0,100],[75,25,120,30,60]]
+foreground(motion,[points,points],frames,360,640)
+mask=next(o for o in motion.objects if o.is_holdout and o.type=='MESH')
+assert abs(mask.data.vertices[0].co.y-5)<.001
+motion.frame_set(2)
+assert mask.data.vertices[0].co.x < -1.9
+try:
+    foreground(motion,[points,points[:2]],frames,360,640)
+except ValueError:
+    pass
+else:
+    raise AssertionError('Invalid contour accepted')
+print('Foreground holdout checks passed')
