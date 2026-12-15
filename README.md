@@ -374,3 +374,25 @@ blender -b --factory-startup --python-exit-code 1 --python camera_scene.py -- so
 ```
 
 The solver tracks the first 1–10 seconds at 12 samples per second, triangulates stationary landmarks from the endpoints and estimates each camera pose. The final sample can be one frame short. It assumes a centered pinhole lens and fixes the endpoint baseline to one unit. Use textured scenes with parallax, constant intrinsics and little independent object motion. Reprojection checks can reject poor tracks but cannot guarantee an accurate camera. Rolling shutter, cuts, lens distortion and repetitive textures can produce drift. Inspect the landmark mesh in edit mode over the viewport movie. The separate scene has no rendered background, dense depth map or automatic compositing with the title export. Run python3 tests/camera_fit.py from the repo to check known camera motion and depth.
+
+### Depth video and occlusion
+
+Download depth_maps.py under Local media tools. Use upright, aligned input clips and new output filenames. The geometric path uses the camera solve described above, NumPy, SciPy and FFmpeg. For every frame through the final solved pose it projects sparse points and interpolates inverse depth with luminance guidance. This produces an approximate dense map at solve resolution. Moving objects and regions with no landmarks can be wrong.
+
+```sh
+python depth_maps.py shot.mp4 depth.mp4 --solve solve.json
+python depth_maps.py shot.mp4 composite.mp4 --solve solve.json --composite titles.mp4 --threshold 0.6
+python depth_maps.py shot.mp4 neural.mp4 --model depth.onnx --frames 24
+```
+
+White is near. Composite mode uses the original shot for near pixels, a matching version with the graphics for far pixels and the original audio when available. Use the same timing and framing. Adjust the threshold between zero and one. Import the result back to the vault.
+
+The optional local model path needs ONNX Runtime and a trusted model with one fixed-size float32 NCHW RGB input, ImageNet mean and standard deviation, and one inverse-depth plane as the first output. No weights are included. It uses first-frame percentiles as the reference range, at most 1280 pixels on the long side and up to 2880 frames at 24 fps. The adapter test uses a simulated model and does not measure model quality.
+
+### After Effects batch export
+
+Open a trusted licensed AEP in After Effects, select up to 32 compositions in the Project panel and run Atelier.jsx. For multiple selections choose a destination folder. Existing output paths are skipped. Import one JSON at a time with its linked footage. Each composition has the same layer and size limits as single export. Adobe is still required to read binary projects.
+
+### Service checks
+
+Test services reports video provider configuration and credit dependencies without creating a video or a checkout. A configured key does not establish live entitlement. The encoder check runs a blank frame. Confirm that the result actually reports GPU NVENC before treating a remote encoder as GPU-backed.

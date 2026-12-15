@@ -616,6 +616,13 @@ test('Adobe bridge samples parent scale and rotation and splits source text',()=
  let saved
  const run=()=>vm.runInNewContext(readFileSync('web/Atelier.jsx','utf8'),{app:{project:{activeItem:comp}},CompItem,TextLayer,AVLayer,alert:m=>{throw Error(m)},File:{saveDialog:()=>({open:()=>true,write:s=>saved=JSON.parse(s),close(){}})}})
  run()
+ const writes=[]
+ function File(path){this.exists=path.includes('_3_');this.open=()=>true;this.close=()=>{};this.write=value=>writes.push([path,JSON.parse(value)])}
+ const selection=[1,2,3].map(id=>Object.assign(new CompItem(),comp,{id,name:'Scene / '+id}))
+ vm.runInNewContext(readFileSync('web/Atelier.jsx','utf8'),{app:{project:{selection}},CompItem,TextLayer,AVLayer,alert:m=>assert.match(m,/Exported 2 of 3/),File,Folder:{selectDialog:()=>({fsName:'/out'})}})
+ assert.equal(writes.length,2)
+ assert.equal(writes[0][0],'/out/Atelier_1_Scene___1.json')
+ assert.deepEqual(writes[0][1],saved)
  const [a,b]=saved.layers
  assert.deepEqual([a.start,a.end,b.start,b.end,b.text,b.keys[0].frame],[0,12,12,24,'Two',0])
  assert.deepEqual([a.keys[0].X,a.keys[0].Y,a.keys[0].Rotation,a.keys[0].Opacity],[50,20,90,85])

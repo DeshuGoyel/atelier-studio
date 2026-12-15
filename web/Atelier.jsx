@@ -1,6 +1,24 @@
 // ATELIER export for a selected After Effects composition. Does not modify the project.
 (function(){
- var comp=app.project.activeItem;
+ var selection=app.project.selection||[],comps=[];
+ for(var k=0;k<selection.length;k++)if(selection[k] instanceof CompItem)comps.push(selection[k]);
+ if(comps.length>1){
+  if(comps.length>32){alert('Select up to 32 compositions.');return;}
+  var folder=Folder.selectDialog('Export selected compositions to a folder. Existing files will be skipped.');
+  if(!folder)return;
+  var count=0,issues=[];
+  for(var j=0;j<comps.length;j++){
+   var item=comps[j],stem=String(item.name).replace(/[^A-Za-z0-9_-]/g,'_').slice(0,60);
+   var target=new File(folder.fsName+'/Atelier_'+item.id+'_'+stem+'.json');
+   if(target.exists){issues.push(item.name+' already exists');continue;}
+   try{if(exportOne(item,target))count++;else issues.push(item.name+' skipped');}
+   catch(e){issues.push(item.name+' failed '+e.toString());}
+  }
+  alert('Exported '+count+' of '+comps.length+' compositions.\n'+issues.join('\n'));
+  return;
+ }
+ exportOne(comps.length?comps[0]:app.project.activeItem,null);
+ function exportOne(comp,target){
  if(!(comp instanceof CompItem)){alert("Select a composition first.");return;}
  var rows=[],fps=24,skipped=0,flatten=0;
  function quote(value){
@@ -85,11 +103,12 @@
  }
  }
  visit(comp,0,0,Math.round(comp.duration*fps),[]);
- if(!rows.length){alert('No supported 2D layers.');return;}
+ if(!rows.length){if(!target)alert('No supported 2D layers.');return;}
  var payload='{"format":"atelier-ae-1","skipped":'+skipped+',"flatten":'+flatten+',"layers":['+rows.join(',')+']}';
  if(payload.length>3999000||encodeURIComponent(payload).replace(/%[0-9A-F]{2}/gi,'x').length>3999000){
-  alert('Export exceeds the 4 MB import limit. Split the composition and try again.');return;
+  if(!target)alert('Export exceeds the 4 MB import limit. Split the composition and try again.');return;
  }
- var file=File.saveDialog('Save ATELIER layers as JSON','*.json');
- if(file){file.encoding='UTF-8';if(!file.open('w'))throw Error('Cannot write file');file.write(payload);file.close();}
+ var file=target||File.saveDialog('Save ATELIER layers as JSON','*.json');
+ if(file){file.encoding='UTF-8';if(!file.open('w'))throw Error('Cannot write file');try{if(file.write(payload)===false)throw Error('Write failed');}finally{file.close();}return true;}
+ }
 })();

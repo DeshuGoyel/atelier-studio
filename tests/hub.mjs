@@ -432,3 +432,16 @@ test('One-frame vision outline validates coordinates and depth before preview',a
   assert.equal((await post('vision',{...input,pictures:input.pictures.concat(input.pictures)},env)).status,400)
  }finally{global.fetch=old}
 })
+
+test('Service preflight reports incomplete dependencies without sending generation requests',async()=>{
+ const old=global.fetch
+ let calls=0
+ try{
+  global.fetch=async()=>{calls++;throw Error('Unexpected network request')}
+  const r=await (await post('v1/preflight',{},{HF_CREDENTIALS:'private-key',PLAN_CREDITS:'6'})).json()
+  assert.match(r.video,/live generation untested/)
+  assert.doesNotMatch(JSON.stringify(r),/private-key/)
+  assert.match(r.credits,/not verified/)
+  assert.equal(calls,0)
+ }finally{global.fetch=old}
+})

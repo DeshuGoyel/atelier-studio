@@ -127,6 +127,10 @@ async function handle(req,env){
     }catch{}
    })()
   ])
+  const providers=[['Kling / Seedance',env.HF_CREDENTIALS],['Veo',env.FAL_KEY],['Runway',env.RUNWAY_API_KEY],['Luma',env.REPLICATE_API_TOKEN]].filter(([,key])=>key).map(([name])=>name)
+  checks.video=!providers.length?'No provider keys configured':checks.storage!=='Read access verified'?'Job storage unavailable':providers.join(', ')+' configured · live generation untested'
+  const cap=Number(env.PLAN_CREDITS)
+  checks.credits=!env.PLAN_CREDITS?'Metering disabled':!Number.isSafeInteger(cap)||cap<1?'Invalid credit allowance':checks.storage!=='Read access verified'?'Storage unavailable':!checks.billing.endsWith('price verified')?'Recurring price not verified':cap+' credits per period configured'
   return reply(checks)
  }
  if(path==='/api/v1/plugins/run'){
