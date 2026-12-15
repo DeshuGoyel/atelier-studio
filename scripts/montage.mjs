@@ -4,14 +4,19 @@ import {basename,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import vm from 'node:vm'
 
-const [file,seconds,...args]=process.argv.slice(2)
+const [file,seconds,...flags]=process.argv.slice(2)
+const args=flags.filter(x=>!x.startsWith('--srt=')&&!x.startsWith('--brief='))
+const srt=flags.find(x=>x.startsWith('--srt='))?.slice(6)
+const brief=flags.find(x=>x.startsWith('--brief='))?.slice(8)||''
+if(flags.length-args.length!==Number(!!srt)+Number(!!brief)||brief.length>500)throw Error('Use each option once with a nonempty value, brief up to 500 characters.')
 const inputs=args.filter(x=>!x.startsWith('--')).map(x=>resolve(x))
 const director=args.includes('--director')
+if((brief&&!srt)||(srt&&(!director||inputs.length!==1)))throw Error('Use --srt=source.srt with --director and one video for transcript editing.')
 const target=Number(seconds)*24
 const blend=args.includes('--blend'),mix=!args.includes('--group'),mute=args.includes('--mute')
 if(!file?.endsWith('.mp4')||inputs.length<(director?1:2)||inputs.length>24||!Number.isInteger(target)||target<24||target>2880||args.some(x=>x.startsWith('--')&&!['--director','--blend','--group','--mute','--slow','--landscape'].includes(x)))throw Error('node scripts/montage.mjs out.mp4 seconds clip1.mp4 [clip2.mp4] [--director] [--group] [--slow] [--landscape] [--mute] [--blend]')
 const output=resolve(file),manifest=output+'.cuts.json'
-for(const f of [output,manifest,output+'.report.json',...blend?[output+'.blend']:[]])if(existsSync(f))throw Error('Choose a new output filename')
+for(const f of [output,manifest,output+'.report.json',...srt?[output+'.srt']:[],...blend?[output+'.blend']:[]])if(existsSync(f))throw Error('Choose a new output filename')
 if(new Set(inputs.map(x=>basename(x).toLowerCase())).size!==inputs.length)throw Error('Use unique source names')
 if(blend&&inputs.some(f=>resolve(manifest,'..',basename(f))!==f))throw Error('Keep footage beside the output for Blender.')
 const started=performance.now(),ctx={}
@@ -20,13 +25,15 @@ const run=(bin,args)=>execFileSync(bin,['-v','error',...args],{timeout:240000,ma
 const probe=f=>JSON.parse(run('ffprobe',['-show_streams','-of','json',f])).streams
 const sources=inputs.map((input,m)=>{
  const streams=probe(input),video=streams.find(s=>s.codec_type==='video')
- const duration=Number(video?.duration),frames=Math.floor(duration*24+1e-5)
+ const duration=Number(video?.duration??run('ffprobe',['-show_entries','format=duration','-of','csv=p=0',input]).toString().trim()),frames=Math.floor(duration*24+1e-5)
  if(!Number.isFinite(duration)||duration<=0)throw Error('Cannot read the video duration of '+basename(input))
  if(blend&&video.avg_frame_rate!=='24/1')throw Error('Blender mode requires 24 fps media')
  return {m,frames,duration,audio:streams.some(s=>s.codec_type==='audio')}
 })
 if(inputs.length>1)ctx.reelBudgets(sources.map(x=>x.frames),target)
 if(director)vm.runInNewContext(readFileSync(new URL('../web/director.js',import.meta.url),'utf8'),ctx)
+const cues=srt?ctx.parseSourceSrt(readFileSync(srt,'utf8')):[]
+if(srt&&!cues.some(c=>c.start<sources[0].duration))throw Error('No subtitles within the source.')
 for(const src of sources){
  const count=Math.min(90,Math.max(3,Math.ceil(src.duration*3)))
  const raw=run('ffmpeg',['-i',inputs[src.m],'-vf','fps='+count+'/'+src.duration+',scale=48:27','-pix_fmt','gray','-f','rawvideo','-'])
@@ -39,9 +46,9 @@ for(const src of sources){
  }
 }
 const pace=args.includes('--slow')?96:48
-const variants=director?ctx.cutOptions(sources,target,pace,mix,[],'',true):[]
+const variants=director?ctx.cutOptions(sources,target,pace,mix,cues,brief,true):[]
 let audioSources=0
-if(director&&!mute){
+if(director&&!mute&&!srt){
  for(const src of sources){
   if(!src.audio||src.duration>600)continue
   const pcm=execFileSync('ffmpeg',['-v','error','-i',inputs[src.m],'-map','0:a:0','-ac','1','-ar','16000','-t','600','-f','f32le','-'],{timeout:90000,maxBuffer:40000000})
@@ -50,8 +57,10 @@ if(director&&!mute){
   audioSources++
  }
 }
-if(director)ctx.rankCuts(variants,sources,pace,[],'')
+if(director)ctx.rankCuts(variants,sources,pace,cues,brief)
 const rows=director?variants[0].rows:ctx.reelPlan(sources,target,pace,mix)
+const captions=srt?ctx.mapCaptions(cues,rows,0):[]
+const stamp=f=>new Date(Math.round(f*1000/24)).toISOString().slice(11,23).replace('.',',')
 const [w,h]=args.includes('--landscape')?[1280,720]:[720,1280]
 const filters=[],labels=[],video=[],sound=[]
 const audio=!mute&&sources.some(s=>s.audio)
@@ -89,6 +98,8 @@ if(director){
  }
 }
 
-const report={audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio,elapsed:(performance.now()-started)/1000}
+if(captions.length)writeFileSync(output+'.srt',captions.map((c,i)=>[i+1,stamp(c.start)+' --> '+stamp(c.end),c.text].join('\n')).join('\n\n')+'\n',{flag:'wx'})
+const elapsed=(performance.now()-started)/1000
+const report={inputSeconds:sources.reduce((n,s)=>n+s.duration,0),captionCount:captions.length,sourceCues:cues.length,elapsed,minuteTimingMet:director&&target===1440&&elapsed<=60,audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio}
 writeFileSync(output+'.report.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)
