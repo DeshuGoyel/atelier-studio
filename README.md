@@ -232,3 +232,9 @@ Optional flags include --group, --slow, --mute, --landscape and --blend. Default
 - Story planners can suggest a visual per beat. Generate B-roll offers uncovered scenes and lets you import a rendered or local video as a timed overlay. Review the prompt and provider charges before submitting.
 - Finish & reframe sets the aspect ratio and repairs editable ranges. Optional tracking follows moving detail, so inspect faces and off-center subjects. Speech captions use estimated word timing. Dialogue compression applies during browser playback and recording.
 - For offline delivery run `python3 scripts/deliver.py input.mp4 masters` with FFmpeg and ffprobe installed. Use a fresh output folder. The three social versions preserve the full input with blurred padding where needed. Inspect quality.json for measured loudness, peak, durations and frame counts. This batch runs separately from browser reframing.
+
+### AI Director
+
+Choose AI Director in Media Vault. Select main videos in story order and assign optional B-roll. Set the duration, arc and pace, then choose Direct first cut. Review each source trim and adjust the sliders before applying. Undo restores the previous timeline.
+
+Local selection weighs exposure, detail, motion and contrast between shots. Story labels are positional suggestions. Optional vision analyzes selected shots after confirmation. Quiet edits search half a second either side of the proposed trim when audio decodes locally. Review speech manually. B-roll uses the selected assets in order, starting at their first frame. Existing cover layers take priority. Cinema cues play at scene changes and music ducking follows existing speech captions.

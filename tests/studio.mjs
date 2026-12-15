@@ -388,3 +388,26 @@ test('face crop holds missed detections and resists distant subjects',()=>{
  const path=env.facePath([{}, {faces:[[.2,.4,99]]},{},{faces:[[.9,.5,110],[.21,.4,90]]}])
  assert.equal(path[0][0],.2);assert.equal(path[2][0],.2);assert.ok(path[3][0]<.21)
 })
+test('director single source and mixed arc protect exact runtime',()=>{
+ const sources=[0,1].map(m=>({m,frames:240,samples:Array.from({length:30},(_,i)=>({time:i/3,score:i,lum:[i*2]}))}))
+ for(const list of [sources.slice(0,1),sources]){
+  const cut=env.directedRows(list,144,48,true)
+  assert.equal(cut.reduce((n,c)=>n+c.n,0),144)
+  assert.ok(cut.every(c=>c.offset>=0&&c.n+c.offset<=240))
+  const arc=env.directArc(cut,'tour')
+  assert.equal(arc[0].beat,'Reveal');assert.equal(arc.at(-1).beat,'Hero view')
+ }
+})
+test('director B-roll skips existing coverage and stays inside shots',()=>{
+ const clips=Array.from({length:4},()=>({n:48,beat:'Detail'}))
+ const out=env.directorOverlays(clips,[{m:5,frames:18},{m:7,frames:40}],[{cover:true,start:50,end:90}])
+ assert.equal(out.length,1);assert.equal(out[0].end-out[0].start,18)
+ assert.ok(out[0].start>=96&&out[0].end<=144)
+})
+test('quiet points respect adjacent trims and preserve length',()=>{
+ const pcm=new Float32Array(64000).fill(.5)
+ pcm.fill(0,19000,21000);pcm.fill(0,35000,37000)
+ const rows=[{m:0,n:24,offset:24},{m:0,n:24,offset:56}]
+ env.quietInPoints(rows,{m:0,frames:96},pcm)
+ assert.equal(rows[0].offset,30);assert.ok(rows[1].offset>=54)
+})
