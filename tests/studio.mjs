@@ -594,3 +594,31 @@ test('Director trims animation at the last visible frame without mutating origin
  assert.equal(l.keys.at(-1).frame,20)
  assert.throws(()=>env.fitDirectorLayers([{...l,lock:true}],21),/locked/)
 })
+test('Lottie timed title changes preserve composition offsets and colour',()=>{
+ const docs=[{t:0,s:{t:'First',s:10}},{t:20,s:{t:'दूसरा',s:12,fc:[0,1,0]}}]
+ const input={ip:10,op:30,fr:24,w:100,h:100,layers:[{ty:5,ks:{},t:{d:{k:docs}}}]}
+ const result=env.decodeTemplate(input)
+ assert.equal(result.skipped,0)
+ assert.deepEqual(Array.from(result.layers,l=>[l.start,l.end,l.text,l.color]),[[0,10,'First','#ffffff'],[10,20,'दूसरा','#00ff00']])
+ docs[1].t=0
+ assert.throws(()=>env.decodeTemplate(input),/title changes/)
+})
+test('Adobe bridge samples parent scale and rotation and splits source text',()=>{
+ class CompItem{}
+ class AVLayer{}
+ class TextLayer extends AVLayer{}
+ function node(x,scale,angle){
+  const values={'ADBE Anchor Point':[0,0],'ADBE Position':[x,0],'ADBE Scale':[scale,scale],'ADBE Rotate Z':angle,'ADBE Opacity':85}
+  return {property:name=>({numProperties:0,property:k=>({valueAtTime:t=>k==='ADBE Text Document'?{text:t<.5?'One':'Two',fontSize:10,font:'Arial'}:values[k]})})}
+ }
+ const layer=Object.assign(new TextLayer(),node(10,100,0),{enabled:true,inPoint:0,outPoint:1,startTime:0,parent:node(50,200,90),sourceRectAtTime:()=>({width:0,height:0,left:0,top:0})})
+ const comp=Object.assign(new CompItem(),{numLayers:1,width:100,height:100,duration:1,layer:()=>layer})
+ let saved
+ const run=()=>vm.runInNewContext(readFileSync('web/Atelier.jsx','utf8'),{app:{project:{activeItem:comp}},CompItem,TextLayer,AVLayer,alert:m=>{throw Error(m)},File:{saveDialog:()=>({open:()=>true,write:s=>saved=JSON.parse(s),close(){}})}})
+ run()
+ const [a,b]=saved.layers
+ assert.deepEqual([a.start,a.end,b.start,b.end,b.text,b.keys[0].frame],[0,12,12,24,'Two',0])
+ assert.deepEqual([a.keys[0].X,a.keys[0].Y,a.keys[0].Rotation,a.keys[0].Opacity],[50,20,90,85])
+ layer.parent.threeDLayer=true
+ assert.throws(run,/No supported/)
+})
