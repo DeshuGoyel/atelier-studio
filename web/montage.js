@@ -246,6 +246,7 @@ function assemblyPanel(direct){
    const chosen=direct&&options.find(x=>x.names.includes($('cutPick').value))||options[0]
    const {rows,refined}=chosen
    const clips=rows.map(({m,n,offset})=>({...clip(m),n,offset,Volume:silent?0:100,Push:0}))
+   const moved=direct&&cues.length&&$('arcFix').checked?dialogueReview(clips,cues,items[0].frames,true).moved:0
    const route=reelRoute(model.value,clips.length,vision)
    if(route!=='local'&&clips.length>100)throw Error('Use a slower pace or local styling for more than 100 shots.')
    stop.disabled=true
@@ -275,6 +276,7 @@ function assemblyPanel(direct){
     note.textContent=analyzed+' audio sources analyzed · '+assets.length+' B-roll clips analyzed · '+(sound?'Cinema sound on':'Sound cues off')+' · Check dialogue and story roles before export.'
     note.textContent+=' '+refined.changes+' trims refined · '+(track?'Music · '+track.name:'Music unchanged')+(cues.length?' · Subtitle boundaries take priority over audio analysis.':'')
     note.textContent+=' · '+(chosen.passes||0)+' correction passes'+(syncNote?' · '+syncNote+' · '+(chosen.synced||0)+' cuts moved':'')
+    if(moved)note.textContent+=' · Dialogue protection shifted '+moved+' shots'
     review.append(note)
    }
    report(items.length+' sources · '+rows.length+' shots · '+total/24+'s · '+route+' · '+((performance.now()-began)/1000).toFixed(1)+'s elapsed')
@@ -288,6 +290,7 @@ function assemblyPanel(direct){
    const originalLayers=direct?extra.layers:[]
    const coverage=document.createElement('p')
    if(direct&&(assets.length||$('spareRoll').checked))review.append(coverage)
+   let checks
    const controls=[]
    function update(){
     if(direct){
@@ -305,7 +308,11 @@ function assemblyPanel(direct){
       }catch(e){report(e.message);return}
      }
      const q=reviewTrims(draft,items,cues,brief,false)
-     audit.textContent=q.dark+' exposure warnings'+(cues.length?' · '+q.hits+' matched terms in full cues · '+q.partial+' partial cues':'')
+     checks=directorPreflight({...p,...extra,clips:draft},media,cues,q.dark)
+     apply.disabled=checks.blocked
+     audit.textContent=(checks.issues.length?checks.issues.join(' · '):'Timeline checks passed')+
+      (cues.length?' · '+q.hits+' matched terms in full shot cues':' · Dialogue timing unchecked')+
+      (checks.blocked?' · Fix media and scan again.':checks.issues.length?' · Adjust trims or apply manually.':'')
     }
     for(const [i,c] of draft.entries()){
      const {slider,label}=controls[i]
@@ -337,7 +344,9 @@ function assemblyPanel(direct){
    const summary=document.createElement('p')
    summary.textContent='Benchmark · '+metrics.sourceSeconds.toFixed(1)+'s main footage → '+metrics.selectedSeconds.toFixed(1)+'s cut · '+metrics.planningSeconds.toFixed(2)+'s planning. Export after applying to measure recording time. Import and review excluded.'
    review.append(summary)
-   if(auto&&live()&&!apply.disabled){
+   if(auto&&live()&&checks?.issues.length){
+    report('Automatic export paused · Review '+checks.issues.length+' issues below.')
+   }else if(auto&&live()&&!apply.disabled){
     applyCut()
     await exactLocal(1,began)
    }
@@ -838,4 +847,45 @@ function spareLayer(c){
  return {id:uid(),kind:'video',cover:true,m:c.m,sourceIn:c.offset,start:c.start,end:c.start+c.n,
   text:'Unused footage · '+(c.related?'dialogue match':'visual quality'),ease:'Smooth',
   keys:[{...key,frame:0,Opacity:0},{...key,frame:4},{...key,frame:c.n-5},{...key,frame:c.n-1,Opacity:0}]}
+}
+
+// Adjacent timeline shots may play one continuous stretch of speech.
+function dialogueReview(clips,cues,frames,repair=false){
+ const spans=cues.map(c=>[Math.round(c.start*24),Math.round(c.end*24)])
+ const issues=[]
+ let moved=0
+ for(let i=0,j;i<clips.length;i=j){
+  j=i+1
+  while(j<clips.length&&clips[j].m===clips[i].m&&clips[j-1].offset+clips[j-1].n===clips[j].offset)j++
+  const start=clips[i].offset,end=clips[j-1].offset+clips[j-1].n
+  const inside=f=>spans.some(([a,b])=>a<f&&f<b)
+  if(!inside(start)&&!inside(end))continue
+  if(repair){
+   const lo=trimLimits(clips,i,frames).lo-start
+   const hi=trimLimits(clips,j-1,frames).hi-clips[j-1].offset
+   let shift=0
+   for(let distance=1;distance<=12&&!shift;distance++){
+    for(const d of [-distance,distance]){
+     if(d<lo||d>hi||inside(start+d)||inside(end+d))continue
+     if(spans.some(([a,b])=>a>=start&&b<=end&&(a<start+d||b>end+d)))continue
+     shift=d;break
+    }
+   }
+   if(shift){
+    for(let k=i;k<j;k++)clips[k].offset+=shift
+    moved+=j-i
+    continue
+   }
+  }
+  if(inside(start))issues.push('Shot '+(i+1)+' starts mid-cue')
+  if(inside(end))issues.push('Shot '+j+' ends mid-cue')
+ }
+ return {issues,moved}
+}
+function directorPreflight(project,vault,cues,dark){
+ const issues=auditFilm(project,vault)
+ const blocked=issues.some(x=>/missing source|missing layer media|source range exceeded|Soundtrack missing/.test(x))
+ if(cues.length)issues.push(...dialogueReview(project.clips,cues).issues)
+ if(dark)issues.push(dark+' exposure warnings')
+ return {blocked,issues}
 }

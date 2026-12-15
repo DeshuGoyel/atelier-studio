@@ -321,3 +321,7 @@ Open AI B-roll → Offline B-roll after building a cut with eligible uncovered s
 
 ### Recover a submitted video job
 After the server has saved the job, reopen AI B-roll and choose Load account jobs. Select a job, choose Restore original scene and refresh status. This does not submit another generation. Scene restoration requires the same project title, aspect ratio, source file metadata, trims and eligible slot. A SHA-256 digest and scene number are saved with the job. This is a consistency check, not a hash of video bytes. Previous jobs without a scene binding require manual placement. The history endpoint lists only the account's stored job IDs and display metadata, with up to 50 jobs per page. Provider output links may expire.
+
+### Director export review
+
+With subtitle or transcription timings and automatic corrections enabled, Director can shift a continuous run of shots by up to 12 frames to avoid splitting a cue. It preserves shot lengths and complete cues within the run. Trim sliders refresh the checks. Timeline, exposure and unresolved cue warnings pause automatic export for manual review. Missing sources and invalid source ranges require fixing before applying. Without timing data, speech is unchecked. Always listen to the cut before release.

@@ -714,3 +714,23 @@ test('video job recovery restores only the same eligible shot and source',async(
  assert.equal(await restore(),null)
  assert.equal(await env.originalSlot(p,vault,slots,''),null)
 })
+
+test('Director keeps continuous speech across scene boundaries and repairs groups within limits',()=>{
+ const clips=[{m:0,offset:4,n:24},{m:0,offset:28,n:24}]
+ const cues=[{start:0,end:1.5}]
+ assert.equal(env.dialogueReview(clips,cues).issues.length,1)
+ assert.equal(env.dialogueReview(clips,cues,60,true).moved,2)
+ assert.deepEqual(clips.map(c=>c.offset),[0,24])
+ assert.equal(env.dialogueReview(clips,cues).issues.length,0)
+})
+test('Director leaves impossible repairs for review and blocks invalid media',()=>{
+ const clips=[{m:0,offset:6,n:24}]
+ const cues=[{start:0,end:0.75},{start:1,end:1.25}]
+ assert.equal(env.dialogueReview(clips,cues,30,true).moved,0)
+ assert.equal(clips[0].offset,6)
+ const check=env.directorPreflight({clips},env.media,cues,1)
+ assert.equal(check.blocked,false)
+ assert.equal(check.issues.length,2)
+ assert.equal(env.directorPreflight({clips},[],[],0).blocked,true)
+ assert.equal(env.directorPreflight({clips:[{m:0,offset:280,n:24}]},env.media,[],0).blocked,true)
+})
