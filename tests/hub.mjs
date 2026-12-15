@@ -359,3 +359,12 @@ test('malformed render endpoints are rejected before dispatch',async()=>{
   assert.equal(calls,0)
  }finally{global.fetch=old}
 })
+test('live recurring prices require explicit activation before checkout',async()=>{
+ const old=global.fetch
+ let calls=0
+ try{
+  global.fetch=async()=>{calls++;return Response.json({livemode:true,id:'price_live',type:'recurring',active:true,recurring:{interval:'month'}})}
+  const result=await post('billing',{action:'subscribe'},{STRIPE_SECRET:'mock',STRIPE_PRICE:'price_live'},'blocked-checkout')
+  assert.equal(result.status,403);assert.equal(calls,1)
+ }finally{global.fetch=old}
+})

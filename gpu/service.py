@@ -50,8 +50,7 @@ async def process_job(folder):
 async def enqueue(request:Request):
     authorized(request)
     spool.mkdir(mode=0o700,parents=True,exist_ok=True)
-    for item in spool.iterdir():
-        if job_directory(item) and time.time()-item.stat().st_mtime>86400 and not (item/'input.webm').exists():shutil.rmtree(item,ignore_errors=True)
+    purge_expired()
     if len(list(spool.iterdir()))>=32:raise HTTPException(429)
     job=str(uuid.uuid4())
     folder=spool/job
@@ -72,7 +71,7 @@ async def enqueue(request:Request):
 async def fetch_job(job:uuid.UUID,request:Request):
     authorized(request)
     folder=spool/str(job)
-    if not folder.is_dir():raise HTTPException(404)
+    if not job_directory(folder) or expired(folder):raise HTTPException(404)
     if (folder/'failed').exists():raise HTTPException(422)
     if not (folder/'done.mp4').exists():return Response(status_code=202)
     return FileResponse(folder/'done.mp4',media_type='video/mp4',headers={'Cache-Control':'no-store'})
@@ -82,6 +81,34 @@ def job_directory(folder):
         return not folder.is_symlink() and folder.is_dir() and str(uuid.UUID(folder.name))==folder.name
     except ValueError:
         return False
+
+def expired(folder):
+    for name in ('done.mp4','failed'):
+        marker=folder/name
+        if marker.is_file() and time.time()-marker.stat().st_mtime>=86400:
+            return True
+    return False
+
+def purge_expired():
+    for item in spool.iterdir():
+        if job_directory(item) and expired(item):
+            shutil.rmtree(item,ignore_errors=True)
+
+async def reap():
+    while True:
+        await asyncio.sleep(600)
+        purge_expired()
+
+@app.on_event("startup")
+async def start_cleanup():
+    spool.mkdir(mode=0o700,parents=True,exist_ok=True)
+    purge_expired()
+    app.state.reaper=asyncio.create_task(reap())
+
+@app.on_event("shutdown")
+async def stop_cleanup():
+    app.state.reaper.cancel()
+    await asyncio.gather(app.state.reaper,return_exceptions=True)
 
 def schedule(folder):
     task=asyncio.create_task(process_job(folder))

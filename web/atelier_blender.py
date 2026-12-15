@@ -2,7 +2,7 @@
 import bpy, json, sys
 from pathlib import Path
 
-def opening_title(editor, text, width, height, total, orbit=False):
+def opening_title(editor, text, width, height, total, orbit=False, depth=False):
     if not isinstance(text,str) or not text.strip() or len(text)>50:
         raise ValueError('Use 1–50 characters for the opening title')
     from mathutils import Vector
@@ -55,6 +55,28 @@ def opening_title(editor, text, width, height, total, orbit=False):
         obj.scale=(fit*scale,)*3
         for field in ('rotation_euler','location','scale'):
             obj.keyframe_insert(data_path=field,frame=frame)
+    if depth:
+        # The backing sits in camera space behind the animated type.
+        mesh=bpy.data.meshes.new('Backing geometry')
+        x=4.25*min(1,width/height)
+        y=.53*min(1,height/width)
+        mesh.from_pydata([(-x,-y,0),(x,-y,0),(x,y,0),(-x,y,0)],[],[(0,1,2,3)])
+        mesh.update()
+        plate=add('Midnight backing',mesh,(0,0,-.32))
+        ink=bpy.data.materials.new('Midnight blue')
+        ink.diffuse_color=(.008,.018,.04,1)
+        ink.roughness=.85
+        mesh.materials.append(ink)
+        depth_mod=plate.modifiers.new('Depth','SOLIDIFY')
+        depth_mod.thickness=.07
+        edge=plate.modifiers.new('Soft edge','BEVEL')
+        edge.width=.025
+        edge.segments=3
+        for f,size in [(1,.01),(max(2,title.frame_end//5),1),(max(3,title.frame_end-9),1),(title.frame_end,.01)]:
+            plate.scale.x=size
+            plate.keyframe_insert(data_path='scale',frame=f)
+        title.render.use_motion_blur=True
+        title.render.motion_blur_shutter=.28
     if orbit:
         from math import sin,cos
         cam.data.type='PERSP'
@@ -149,7 +171,7 @@ def build(manifest, output):
         cursor += n
     scene.frame_start,scene.frame_end = 1,cursor
     if data.get('openingTitle'):
-        opening_title(strips,data['openingTitle'],w,h,cursor,data.get('cameraMove')=='orbit')
+        opening_title(strips,data['openingTitle'],w,h,cursor,data.get('cameraMove')=='orbit',data.get('titleDepth') is True)
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)

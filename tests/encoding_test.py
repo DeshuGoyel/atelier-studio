@@ -23,5 +23,11 @@ async def check():
             await restore_queue()
             await asyncio.gather(*tasks)
             assert (await client.get('/jobs/'+folder.name)).status_code==200
+            from service import purge_expired
+            os.utime(folder/'done.mp4',(1,1))
+            assert (await client.get('/jobs/'+folder.name)).status_code==404
+            purge_expired()
+            assert not folder.exists()
+            assert (await client.get('/jobs/'+res.json()['job'])).status_code==200
             print('Authenticated CPU queue and restart tests passed')
 asyncio.run(check())

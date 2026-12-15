@@ -260,3 +260,13 @@ For licensed After Effects projects, run Atelier.jsx on the active composition f
 For animated 3D type choose Blender export, enter the title and enable Perspective camera orbit. The Python importer creates editable text, lights, animated accent curves and a moving camera. Check framing before export.
 
 Use Service status to verify storage, the encoder and recurring price. Checkout now checks price availability before creating a session. Run the authenticated encoder integration tests with a CPU backend locally. A live NVIDIA deployment and independent audit remain separate release checks.
+
+### Production setup and verification
+
+- Run `node scripts/montage.mjs result.mp4 60 camera1.mp4 camera2.mp4 --director` on real rushes with at least 60 seconds combined. The CLI combines image sampling with quieter boundary selection on audio files up to 10 minutes. Use the report to compare elapsed seconds with the 60-second processing goal. Audit dialogue, intentional freezes, brand and captions separately.
+- Generate B-roll can follow an approved job for up to 100 checks, six seconds apart. Keep the panel open and the target unchanged. Only explicitly configured media hosts permit automatic import. For other results download and import manually. Stopping checks does not cancel provider billing.
+- The local AE command now accepts MP4 output. Install Adobe aerender with a QuickTime output module, FFmpeg and FFprobe. Use licensed templates with their linked assets and plugins installed. This conversion renders a flat movie. Keep the project for native changes.
+- Blender 4.3 supports optional beveled title backing, moving camera and motion blur. Extract the complete project before opening the blend file.
+- GPU Compose includes an authenticated readiness check. Run a single service process per private job volume behind HTTPS ingress. Finished or failed job files expire after 24 hours and cleanup runs every ten minutes. Test CPU locally with python3 tests/encoding_test.py. Verify NVENC on the target machine before routing customer traffic.
+- Use Stripe test mode for checkout and portal validation. Live recurring price checkout stays blocked unless ACTIVATE_LIVE_BILLING=1 is explicitly configured. Enable only after merchant setup, pricing approval and end-to-end test checkout. Keep credentials in secret storage. The feature switch does not create a plan.
+- Internal tests cover access checks, expiry, provider jobs, billing and media processing. An independent assessment must be scheduled separately with an authorized reviewer.

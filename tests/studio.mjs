@@ -501,3 +501,11 @@ test('Adobe queue script stages only confirmed active comp',()=>{
  vm.runInNewContext(code,ctx);assert.equal(calls,0)
  ctx.confirm=()=>true;vm.runInNewContext(code,ctx);assert.equal(calls,1);assert.equal(item.timeSpanDuration,8)
 })
+test('generation only imports completed jobs while the selected scene is active',async()=>{
+ let count=0
+ const done=await env.followGeneration(()=>true,async()=>++count===2?{status:'completed',url:'https://example.org'}:{status:'queued'},async()=>{},()=>{})
+ assert.equal(done.status,'completed');assert.equal(count,2)
+ let active=true
+ assert.equal(await env.followGeneration(()=>active,async()=>{active=false;return done},async()=>{},()=>{}),undefined)
+ await assert.rejects(env.followGeneration(()=>true,async()=>({status:'failed'}),async()=>{},()=>{}))
+})

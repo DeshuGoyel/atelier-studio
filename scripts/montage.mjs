@@ -26,7 +26,7 @@ const sources=inputs.map((input,m)=>{
  return {m,frames,duration,audio:streams.some(s=>s.codec_type==='audio')}
 })
 if(inputs.length>1)ctx.reelBudgets(sources.map(x=>x.frames),target)
-else vm.runInNewContext(readFileSync(new URL('../web/director.js',import.meta.url),'utf8'),ctx)
+if(director)vm.runInNewContext(readFileSync(new URL('../web/director.js',import.meta.url),'utf8'),ctx)
 for(const src of sources){
  const count=Math.min(90,Math.max(3,Math.ceil(src.duration*3)))
  const raw=run('ffmpeg',['-i',inputs[src.m],'-vf','fps='+count+'/'+src.duration+',scale=48:27','-pix_fmt','gray','-f','rawvideo','-'])
@@ -39,7 +39,18 @@ for(const src of sources){
  }
 }
 const pace=args.includes('--slow')?96:48
-const variants=director?ctx.rankCuts(ctx.cutOptions(sources,target,pace,mix,[],'',true),sources,pace,[],''):[]
+const variants=director?ctx.cutOptions(sources,target,pace,mix,[],'',true):[]
+let audioSources=0
+if(director&&!mute){
+ for(const src of sources){
+  if(!src.audio||src.duration>600)continue
+  const pcm=execFileSync('ffmpeg',['-v','error','-i',inputs[src.m],'-map','0:a:0','-ac','1','-ar','16000','-t','600','-f','f32le','-'],{timeout:90000,maxBuffer:40000000})
+  const samples=new Float32Array(pcm.buffer,pcm.byteOffset,pcm.length/4)
+  for(const option of variants)ctx.quietInPoints(option.rows,src,samples)
+  audioSources++
+ }
+}
+if(director)ctx.rankCuts(variants,sources,pace,[],'')
 const rows=director?variants[0].rows:ctx.reelPlan(sources,target,pace,mix)
 const [w,h]=args.includes('--landscape')?[1280,720]:[720,1280]
 const filters=[],labels=[],video=[],sound=[]
@@ -78,6 +89,6 @@ if(director){
  }
 }
 
-const report={quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio,elapsed:(performance.now()-started)/1000}
+const report={audioSources,quality,variants:variants.map(({name,score,initialScore,passes,audit})=>({name,score,initialScore,passes,audit})),seconds:target/24,frames:target,sourceCount:inputs.length,shots:rows.length,mix,blend,audio,elapsed:(performance.now()-started)/1000}
 writeFileSync(output+'.report.json',JSON.stringify(report,null,2),{flag:'wx'})
 console.log(report)

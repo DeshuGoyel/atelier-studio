@@ -379,10 +379,11 @@ if(typeof document!=='undefined')$('blendOut').onclick=()=>{
  panel('Blender · editable timeline',`<p>Transfer the primary cut, source audio and shot markers. Use original 24 fps videos or stills. Grades, effects, independent layers and music stay in ATELIER.</p>
  <p>Save both files next to your original media. Run this command in that folder with Blender installed.</p>
  <pre style="white-space:pre-wrap">blender -b --factory-startup --python-exit-code 1 --python atelier_blender.py -- cuts.json edit.blend</pre>
- <label>Optional animated 3D title · Blender Cycles<input id=blendTitle maxlength=50 placeholder="Opening text"></label><label><input type=checkbox id=blendOrbit> Perspective camera orbit and animated brass rules</label><div class=line><button class=accent id=blendCuts>Download cuts.json</button><a href="/atelier_blender.py" download="atelier_blender.py">Download importer</a></div>`)
+ <label>Optional animated 3D title · Blender Cycles<input id=blendTitle maxlength=50 placeholder="Opening text"></label><label><input type=checkbox id=blendOrbit> Perspective camera orbit and animated brass rules</label><label><input type=checkbox id=blendDepth> Beveled 3D backing and motion blur · Blender 4.3</label><div class=line><button class=accent id=blendCuts>Download cuts.json</button><a href="/atelier_blender.py" download="atelier_blender.py">Download importer</a></div>`)
  action('blendCuts',async()=>{
   if(!p.clips.length||p.clips.some(c=>!media[c.m].file))throw Error('Use imported media only. Replace demo scenes.')
   const manifest=blenderManifest(autoEditorTimeline(),p.clips)
+  manifest.titleDepth=$('blendDepth').checked
   manifest.cameraMove=$('blendOrbit').checked?'orbit':'fixed'
   manifest.openingTitle=$('blendTitle').value.trim()
   importCuts(manifest)

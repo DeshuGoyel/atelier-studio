@@ -291,8 +291,8 @@ async function serviceStatus(){
 function bridgeTools(){
  panel('Local media tools',`<a href="/atelier_local.py" download="atelier_local.py">Download Python bridge</a>
  <p>Run locally with installed tools and trusted assets only. Use a new filename for each output.</p>
- <h3>After Effects · licensed projects</h3><p>Use an installed aerender and a QuickTime output module. The result is flattened. Use After Effects bridge for editable supported layers.</p>
- <pre style="white-space:pre-wrap">python atelier_local.py ae template.aep "Main" render.mov</pre>
+ <h3>After Effects · licensed projects</h3><p>Use an installed aerender and a QuickTime output module. For MP4, install FFmpeg and FFprobe too. The bridge converts the Adobe render to 24 fps and checks its duration. The result is flattened. Use After Effects bridge for editable supported layers.</p>
+ <pre style="white-space:pre-wrap">python atelier_local.py ae template.aep "Main" render.mp4</pre>
  <h3>ComfyUI · vertical still</h3><p>Start ComfyUI on localhost port 8188 and substitute your installed SD 1.5 checkpoint.</p>
  <pre style="white-space:pre-wrap">python atelier_local.py comfy model.safetensors "Morning courtyard" shot.png</pre>
  <h3>SAM 2.1 · still cutout</h3><p>Requires PyTorch, Pillow, NumPy and SAM 2.1 Tiny. Set x and y to a point on your subject.</p>

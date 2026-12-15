@@ -15,3 +15,15 @@ with tempfile.TemporaryDirectory() as folder:
     args=argparse.Namespace(project=asset,output=root/'render.mov',comp='My Project',aerender='aerender')
     assert api['ae_command'](args)==['aerender','-project',str(asset.resolve()),'-comp','My Project','-output',str(args.output.resolve())]
 print('Local graph and Adobe command checks passed')
+import subprocess
+with tempfile.TemporaryDirectory() as folder:
+    src=pathlib.Path(folder)/'comp.mov'
+    dest=src.with_suffix('.mp4')
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=256x144:rate=30:duration=2','-c:v','mpeg4',str(src)],check=True)
+    api['browser_export'](src,dest)
+    assert subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=nb_frames','-of','csv=p=0',str(dest)]).strip()==b'48'
+    try:
+        api['browser_export'](src,dest)
+        raise AssertionError('Existing export overwritten')
+    except ValueError:pass
+print('Adobe intermediate MOV to 24 fps MP4 passed')

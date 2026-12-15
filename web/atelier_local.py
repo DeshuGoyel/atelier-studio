@@ -69,6 +69,34 @@ def ae_command(args):
         raise ValueError('Choose a new MOV file')
     return [args.aerender,'-project',str(src),'-comp',args.comp,'-output',str(args.output.resolve())]
 
+def browser_export(source,output):
+    if output.suffix.lower()!='.mp4' or output.exists():
+        raise ValueError('Choose a new MP4 file')
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        movie=Path(folder)/'preview.mp4'
+        subprocess.run(['ffmpeg','-v','error','-nostdin','-i',str(source.resolve()),'-map','0:v:0','-map','0:a:0?','-vf','fps=24,pad=ceil(iw/2)*2:ceil(ih/2)*2','-c:v','libx264','-pix_fmt','yuv420p','-crf','17','-c:a','aac','-movflags','+faststart',str(movie)],check=True)
+        def duration(file):
+            return float(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=duration','-of','csv=p=0',str(file.resolve())]))
+        if duration(movie)<=0 or abs(duration(movie)-duration(source))>.1:
+            raise ValueError('Rendered duration mismatch')
+        import shutil
+        with movie.open('rb') as reader,output.open('xb') as dest:
+            shutil.copyfileobj(reader,dest)
+
+def render_ae(args):
+    if args.output.suffix.lower()=='.mp4':
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=args.output.parent) as folder:
+            job=argparse.Namespace(**vars(args))
+            job.output=Path(folder)/'comp.mov'
+            render_ae(job)
+            browser_export(job.output,args.output)
+        return
+    subprocess.run(ae_command(args),check=True)
+    if not args.output.is_file() or not args.output.stat().st_size:
+        raise ValueError('Set a QuickTime MOV output module in After Effects.')
+
 def main():
     parser=argparse.ArgumentParser()
     subs=parser.add_subparsers(dest='mode',required=True)
@@ -88,9 +116,7 @@ def main():
     if args.output.exists():
         raise FileExistsError('Choose a new output path')
     if args.mode=='ae':
-        subprocess.run(ae_command(args),check=True)
-        if not args.output.is_file() or not args.output.stat().st_size:
-            raise ValueError('Check the AE output module. Use a QuickTime MOV template.')
+        render_ae(args)
     else:
         if args.output.suffix.lower()!='.png':
             raise ValueError('Provide a PNG output name')

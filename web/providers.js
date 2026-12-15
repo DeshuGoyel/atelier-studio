@@ -27,7 +27,7 @@ $('videoQuick').onclick=async()=>{
  panel('Generate B-roll',`<div class=line><select id=genModel><option value=kling>Kling 3.0 Standard</option><option value=seedance>Seedance 2.0 · 720p</option><option value=runway>Runway Gen-4.5</option><option value=luma>Luma Ray 2 · Replicate</option><option value=veo>Veo 3.1 Fast · fal · 8s</option></select><select id=genRatio><option>9:16</option><option>16:9</option></select></div>
  <textarea rows=3 maxlength=1200 id=genPrompt placeholder="Slow dolly across a sunlit courtyard, morning mist, natural light"></textarea>
  <label><input id=genSound type=checkbox> Generate audio</label>
- <p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate video</button>
+ <label><input type=checkbox id=watchRender> Track this new job and place its MP4 on the selected uncovered scene when ready. Keep this dialog open.</label><p class=tip id=genInfo>Checking connection…</p><button class=accent id=genStart disabled>Generate video</button>
  <h3>Recent jobs on this device</h3><select id=genJobs></select><div class=line><button id=genCheck>Refresh status</button><button id=genCancel>Cancel job</button></div>
  <a target=_blank rel="noopener noreferrer" id=genLink hidden>Open result ↗</a>`+returnVideo)
  const slots=coverageSlots(p)
@@ -52,7 +52,8 @@ $('videoQuick').onclick=async()=>{
  const jobs=$('genJobs'),link=$('genLink'),start=$('genStart')
  $('genRatio').value=cv.width>cv.height?'16:9':'9:16'
  const reset=()=>{link.hidden=true;link.removeAttribute('href');delete link.dataset.direct;report('')}
- jobs.onchange=reset
+ let generation=0
+ jobs.onchange=()=>{generation++;reset()}
  const key='atelier:hf:recent'
  let ids=[]
  try{ids=JSON.parse(studioStorage.getItem(key)||'[]').filter(x=>typeof x==='string').slice(0,30)}catch{}
@@ -61,16 +62,36 @@ $('videoQuick').onclick=async()=>{
  action('genStart',async()=>{
   const prompt=$('genPrompt').value.trim()
   if(!prompt)throw Error('Describe your shot first.')
+  const watch=$('watchRender'),target=placement.value,project=p
+  const automatic=watch.checked
+  if(automatic&&(!slots.some(s=>'shot'+s.i===target)||$('generatedFile').files.length))throw Error('Choose an uncovered scene and clear the file picker for automatic placement.')
   if(!confirm(paidVideoPrompt($('genModel').value)))return
+  const request=++generation
   const r=await postJSON('higgsfield',{op:'submit',prompt,model:$('genModel').value,ratio:$('genRatio').value,sound:$('genSound').checked})
   ids=[r.job,...ids].slice(0,30);list();reset()
   try{studioStorage.setItem(key,JSON.stringify(ids))}catch{}
-  report('Submitted · refresh status in a moment.')
+  if(!start.isConnected||!$('box').open)return
+  if(!automatic){report('Submitted · refresh status in a moment.');return}
+  const live=()=>request===generation&&p===project&&start.isConnected&&$('box').open&&watch.checked&&jobs.value===r.job&&placement.value===target&&!$('generatedFile').files.length
+  const result=await followGeneration(live,()=>postJSON('higgsfield',{op:'check',job:r.job}),()=>new Promise(done=>setTimeout(done,6000)),report)
+  if(!result||!live())return
+  link.hidden=false;link.href=result.url
+  if(!result.canImport){report('Ready · download the MP4 and choose the file for import.');return}
+  link.dataset.direct=r.job
+  const slot=slots.find(x=>'shot'+x.i===target)
+  const blob=await (await api('higgsfield',{op:'import',job:r.job})).blob()
+  if(!live())return
+  if(blob.type!=='video/mp4')throw Error('Expected an MP4.')
+  const m=await localAsset(new File([blob],'Cutaway-'+r.job+'.mp4',{type:'video/mp4'}))
+  if(!live())return
+  placeCoverage(slot,m)
+  $('box').close()
  })
  for(const op of ['check','cancel'])action(op==='check'?'genCheck':'genCancel',async()=>{
   const job=jobs.value
   if(!job)throw Error('Select a job first.')
   if(op==='cancel'&&!confirm('Request cancellation? Charges may still apply.'))return
+  if(op==='cancel')generation++
   reset()
   const r=await postJSON('higgsfield',{op,job})
   if(jobs.value!==job)return
@@ -143,4 +164,17 @@ $('framesQuick').onclick=()=>{
 function paidVideoPrompt(model){
  const service={runway:'Runway Gen-4.5 · 5s',luma:'Luma Ray 2 via Replicate · model default duration',veo:'Veo via fal · 8s'}[model]||'Higgsfield · 5s'
  return 'Send this prompt for paid generation with '+service+'?'
+}
+
+async function followGeneration(live,check,delay,progress){
+ for(let i=0;i<100&&live();i++){
+  progress('Waiting for video · check '+(i+1)+' / 100')
+  await delay()
+  if(!live())return
+  const r=await check()
+  if(!live())return
+  if(r.status==='completed'&&r.url)return r
+  if(!['processing','queued','in_progress','submitted'].includes(r.status))throw Error('Generation stopped · '+r.status)
+ }
+ if(live())progress('Automatic checks finished. Use Refresh status for this job.')
 }

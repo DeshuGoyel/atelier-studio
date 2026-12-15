@@ -19,6 +19,12 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as u;u.urlopen(u.Request('http://127.0.0.1:8080/ready',headers={'Authorization':'Bearer '+os.environ['RENDER_SECRET']}),timeout=12).close()"]
+      interval: 2m
+      timeout: 15s
+      start_period: 30s
+      retries: 3
     read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777
