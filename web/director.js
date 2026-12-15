@@ -387,18 +387,36 @@ function blenderTitles(clips,opening,beats){
  if(titles.length>32)throw Error('Choose at most 32 shot titles.')
  return titles
 }
+function blenderMotion(layer,total){
+ const {start,end,text}=layer
+ if(layer.kind!=='text'||layer.mute||!text?.trim()||text.length>50||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>total||end<=start||end-start>2880)
+  throw Error('Choose a visible text layer within the cut, up to 50 characters and 120 seconds.')
+ const frames=Array.from({length:end-start},(_,i)=>{
+  const {X,Y,Size,Rotation,Opacity}=sample(layer,i)
+  const values=[X,Y,Size,Rotation,Opacity]
+  if(!values.every(Number.isFinite)||X<0||X>100||Y<0||Y>100||Size<5||Size>300||Math.abs(Rotation)>180||Opacity<0||Opacity>100)
+   throw Error('Check text layer transform limits before exporting.')
+  return values
+ })
+ return {start,text,frames}
+}
 function blenderManifest(data,clips){
  const rows=data.v[0].map((row,i)=>({...row,volume:(clips[i].Volume??100)/100}))
  return {...data,v:[rows],a:[rows.filter((row,i)=>row.volume>0&&data.a[0].some(x=>x.start===row.start))]}
 }
 if(typeof document!=='undefined')$('blendOut').onclick=()=>{
- panel('Blender · editable timeline',`<p>Transfer the primary cut, source audio and shot markers. Use original 24 fps videos or stills. Grades, effects, independent layers and music stay in ATELIER.</p>
+ panel('Blender · editable timeline',`<p>Transfer the primary cut, source audio and shot markers. Use original 24 fps videos or stills. Grades, effects, unselected layers and music stay in ATELIER.</p>
  <p>Save both files next to your original media. Run this command in that folder with Blender installed.</p>
  <pre style="white-space:pre-wrap">blender -b --factory-startup --python-exit-code 1 --python atelier_blender.py -- cuts.json edit.blend</pre>
+ <label>Convert a text layer to tracked 3D lettering<select id=blendMotion><option value="">None</option></select></label>
+ <small>Use Track from layer centre first or animate manually. Position, relative size, rotation and opacity are sampled at 24 fps. Uses a fixed camera. Enable backing for contrast on bright footage.</small>
  <label>Optional animated 3D title · Blender Cycles<input id=blendTitle maxlength=50 placeholder="Opening text"></label><label>Lettering finish <select id=blendFinish><option value="brass">Warm brass</option><option value="silver">Brushed silver</option><option value="custom">Brand colour</option></select></label><label>Brand colour <input type=color id=blendTint value="#28c9be"></label><label><input type=checkbox id=blendShadow> Cast soft 3D shadows onto footage · slower Cycles render</label><label><input type=checkbox id=blendOrbit> Perspective camera orbit and animated brass rules</label><label><input type=checkbox id=blendFocus> Rack focus and moving rim light · enables orbit</label><label><input type=checkbox id=blendDepth> Beveled 3D backing and motion blur · Blender 4.3</label><label><input type=checkbox id=blendShots> Convert scene titles to editable 3D text · up to 32 titles, 12 frames minimum. Opening text takes priority for 3 seconds.</label><label><input type=checkbox id=blendBeats> Include Director story labels when the beat changes and the title is empty</label><div class=line><button class=accent id=blendCuts>Download cuts.json</button><a href="/atelier_blender.py" download="atelier_blender.py">Download importer</a></div>`)
+ const choices=layers().filter(l=>l.kind==='text'&&!l.mute)
+ choices.forEach((l,i)=>$('blendMotion').add(new Option((l.start/24).toFixed(2)+'s · '+l.text.slice(0,50),String(i))))
  action('blendCuts',async()=>{
   if(!p.clips.length||p.clips.some(c=>!media[c.m].file))throw Error('Use imported media only. Replace demo scenes.')
   const manifest=blenderManifest(autoEditorTimeline(),p.clips)
+  if($('blendMotion').value!=='')manifest.motionTitle=blenderMotion(choices[Number($('blendMotion').value)],duration())
   manifest.titleShadow=$('blendShadow').checked
   manifest.titleFinish=$('blendFinish').value
   if(manifest.titleFinish==='custom')manifest.titleTint=$('blendTint').value

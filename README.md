@@ -345,3 +345,7 @@ Use the full Adobe render for exact precomp edge clipping, overlapping transluce
 In Blender export, choose brass, silver or a custom sRGB brand colour for opening and shot titles. Lighting affects the final colour. Optional Cycles shadows fall on an invisible flat surface behind the title. This does not track the geometry of the underlying footage. Shadows increase the sample budget from 12 to 128 and narrow the lights. Keep shadows off for faster previews. Existing manifests retain brass and no catcher.
 
 Run the Blender checks with `blender -b --factory-startup --python-exit-code 1 --python tests/blender_titles.py`.
+
+### Tracked lettering in Blender
+
+Place a text layer inside one video shot and use Track from layer centre, or animate the layer manually. In Blender export, select that text layer and download both the cuts and current importer. One visible text layer up to 50 characters and 120 seconds can be converted. Channel 4 holds editable 3D lettering with position, relative scale, rotation and opacity keyed at 24 fps. The start frame follows the timeline. The title uses a fixed camera and the selected finish. Enable the 3D backing for better contrast. Font fit and colour can differ from the web preview. Tracking is screen-space only and does not solve camera depth or occlusion.

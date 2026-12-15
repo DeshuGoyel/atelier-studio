@@ -779,3 +779,14 @@ test('Nested templates preserve local time, translation, holds and visible range
  input.assets[0].layers=[group]
  assert.throws(()=>env.decodeTemplate(input),/Circular/)
 })
+
+test('Blender tracked title bakes local frames without changing the text layer',()=>{
+ const a={frame:0,X:10,Y:20,Size:100,Rotation:-10,Opacity:100}
+ const layer={kind:'text',start:9,end:12,text:'Home',keys:[a,{...a,frame:2,X:30,Rotation:10,Opacity:50}]}
+ const baked=env.blenderMotion(layer,12)
+ assert.equal(baked.start,9)
+ assert.deepEqual([...baked.frames[1]],[20,20,100,0,75])
+ assert.equal(layer.keys.length,2)
+ assert.throws(()=>env.blenderMotion(layer,11))
+ assert.throws(()=>env.blenderMotion({...layer,mute:true},12))
+})

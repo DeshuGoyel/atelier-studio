@@ -16,7 +16,7 @@ def title_finish(data):
         return x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4
     return ('Brand enamel',tuple(linear(tint[i:i+2]) for i in (1,3,5))+(1,),.12,.32)
 
-def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title', focus=False, shadow=False, finish=None):
+def opening_title(editor, text, width, height, total, orbit=False, depth=False, start=1, label='Opening title', focus=False, shadow=False, finish=None, motion=None):
     if not isinstance(text,str) or not text.strip() or len(text)>50:
         raise ValueError('Use 1–50 characters for the opening title')
     from mathutils import Vector
@@ -30,7 +30,7 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
     title.render.resolution_percentage=100
     title.render.fps=24
     title.frame_start=1
-    title.frame_end=min(72,total)
+    title.frame_end=total if motion else min(72,total)
     title.view_settings.view_transform='Standard'
     def add(name,data,location):
         obj=bpy.data.objects.new(name,data)
@@ -64,7 +64,9 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
         lamp.rotation_euler=(Vector((0,0,0))-lamp.location).to_track_quat('-Z','Y').to_euler()
     title.view_layers[0].update()
     fit=min(1.4,7.3*min(1,width/height)/max(.1,obj.dimensions.x),2.5*min(1,height/width)/max(.1,obj.dimensions.y))
-    for frame,angle,y,scale in [(1,-.95,-.4,.72),(17,.08,.05,1.04),(26,0,0,1),(72,-.08,0,1.05)]:
+    if motion:
+        obj.scale=(fit,)*3
+    for frame,angle,y,scale in [] if motion else [(1,-.95,-.4,.72),(17,.08,.05,1.04),(26,0,0,1),(72,-.08,0,1.05)]:
         obj.rotation_euler[1]=angle
         obj.location.y=y
         obj.scale=(fit*scale,)*3
@@ -88,7 +90,7 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
         edge.width=.025
         edge.segments=3
         for f,size in [(1,.01),(max(2,title.frame_end//5),1),(max(3,title.frame_end-9),1),(title.frame_end,.01)]:
-            plate.scale.x=size
+            plate.scale.x=1 if motion else size
             plate.keyframe_insert(data_path='scale',frame=f)
         title.render.use_motion_blur=True
         title.render.motion_blur_shutter=.28
@@ -147,13 +149,36 @@ def opening_title(editor, text, width, height, total, orbit=False, depth=False, 
         plane=add('Footage shadow catcher',receiver,(0,0,-.7))
         plane.is_shadow_catcher=True
         title.cycles.samples=128
-    strip=editor.new_scene(label,title,3,start)
+    strip=editor.new_scene(label,title,4 if motion else 3,start)
     strip.frame_final_duration=title.frame_end
     strip.blend_type='ALPHA_OVER'
-    if title.frame_end>14:
+    if motion:
+        from math import radians
+        for frame,(x,y,size,rotation,opacity) in enumerate(motion,start):
+            transform=strip.transform
+            transform.offset_x=width*(x/100-.5)
+            transform.offset_y=height*(.5-y/100)
+            transform.scale_x=transform.scale_y=size/100
+            transform.rotation=-radians(rotation)
+            for field in ('offset_x','offset_y','scale_x','scale_y','rotation'):
+                transform.keyframe_insert(data_path=field,frame=frame)
+            strip.blend_alpha=opacity/100
+            strip.keyframe_insert(data_path='blend_alpha',frame=frame)
+    elif title.frame_end>14:
         for frame,value in [(1,0),(6,1),(title.frame_end-6,1),(title.frame_end,0)]:
             strip.blend_alpha=value
             strip.keyframe_insert(data_path='blend_alpha',frame=start+frame-1)
+
+def tracked_title(strips,item,w,h,total,finish,depth=False):
+    first=item.get('start')
+    frames=item.get('frames')
+    if type(first) is not int or first<0 or not isinstance(frames,list) or not 1<=len(frames)<=2880 or first+len(frames)>total:
+        raise ValueError('Invalid tracked title range')
+    bounds=((0,100),(0,100),(5,300),(-180,180),(0,100))
+    for row in frames:
+        if not isinstance(row,list) or len(row)!=5 or any(type(v) not in (float,int) or not lo<=v<=hi for v,(lo,hi) in zip(row,bounds)):
+            raise ValueError('Invalid tracked title transform')
+    opening_title(strips,item['text'],w,h,len(frames),start=first+1,label='Tracked title',finish=finish,motion=frames,depth=depth)
 
 def build(manifest, output):
     root = manifest.parent.resolve()
@@ -247,6 +272,8 @@ def build(manifest, output):
             raise ValueError('Titles must be ordered, non-overlapping and at least 12 frames long')
         title_end=first+min(row['dur'],72)
         opening_title(strips,item['text'],w,h,row['dur'],focus or data.get('cameraMove')=='orbit',data.get('titleDepth') is True,first+1,'Shot %02d title'%(index+1),**style)
+    if "motionTitle" in data:
+        tracked_title(strips,data["motionTitle"],w,h,cursor,style["finish"],data.get("titleDepth") is True)
     scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=str(output),relative_remap=True)
     print('ATELIER frames:',cursor)
